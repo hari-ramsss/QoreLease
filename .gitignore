@@ -19,3 +19,9 @@ contracts/evm/out/
 contracts/evm/cache/
 contracts/evm/lib/forge-std/
 node_modules/
+
+# QoreChain CLI downloads and extracted files in the repository root
+/latest.json
+/qore.tgz
+/qorechaind
+/lib/*.so

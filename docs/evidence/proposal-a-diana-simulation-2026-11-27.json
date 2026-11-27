@@ -1,0 +1,31 @@
+{
+  "network": "testnet",
+  "ok": true,
+  "refusal": null,
+  "gas_used": "11588797",
+  "suggested_gas_limit": "11822573",
+  "exact_simulation": true,
+  "pqc_layer_present": false,
+  "pqc_placeholder_added": true,
+  "balance_deltas": [
+    {
+      "address": "qor18hwydk93tan9m3z759gv6f29207es5fzywpmxl",
+      "denom": "uqor",
+      "delta": "-10000000"
+    },
+    {
+      "address": "qor10d07y265gmmuvt4z0w9aw880jnsr700jwfyxr3",
+      "denom": "uqor",
+      "delta": "10000000"
+    }
+  ],
+  "event_types": [
+    "tx",
+    "message",
+    "submit_proposal",
+    "coin_spent",
+    "coin_received",
+    "transfer",
+    "proposal_deposit"
+  ]
+}

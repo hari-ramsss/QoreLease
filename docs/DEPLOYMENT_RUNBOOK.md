@@ -238,3 +238,23 @@ Run the comparison for the cases in `FEASIBILITY_SPIKES.md`, including a provide
 with nonzero unbonding stake. Preserve the Native and bridge execution receipts
 separately to establish which path produced each result. The checker performs
 public reads only, and a matching sample leaves the remaining G0-A cases open.
+
+## Proposal A gas simulation — 27 November 2026
+
+The Diana account `qor18hwydk93tan9m3z759gv6f29207es5fzywpmxl` had 99.85 test QOR
+and a registered hybrid PQC key with proof of possession. The installed
+`qorechaind` loaded the local PQC key, then stopped because the account's
+classical signing key was unavailable in the CLI keyring.
+
+`@qorechain/qore-cli@0.1.0 simulate` accepted the actual Proposal A payload
+encoded with `qorechaind tx encode`, the account's public secp256k1 key and
+sequence, and a 64-byte simulation-only signature placeholder. The npm CLI
+added its own PQC placeholder. The [simulation response](evidence/proposal-a-diana-simulation-2026-11-27.json)
+reported 11,588,797 gas and a simulated 10 QOR deposit. Applying the official
+governance guide's 30% margin and Diana's observed 0.1 `uqor` per gas gives a
+candidate gas limit of 15,065,437 and minimum fee of 1,506,544 `uqor`.
+Refresh the fee parameters before submission.
+
+This result estimates proposal submission. Signing and broadcast still require
+an authorized signer and separate approval. The proposal is unsubmitted and
+the probe has yet to run on Diana.
