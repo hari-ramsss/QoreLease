@@ -1,0 +1,105 @@
+{
+  "captured_at_utc": "2026-11-27T09:45:40.696633+00:00",
+  "package": {
+    "probe_sha256": "4b0125a5b04a93295ebf6f8f15b4cf866a5c45506425d3eee3251245c6df0509",
+    "proposal_payload_matches": true
+  },
+  "cases": {
+    "zero_delegations": {
+      "chain_id": "qorechain-diana",
+      "rest_url": "https://api-testnet.qore.host",
+      "provider": "qor1f0zn99as5ymf0m4curxrx4csz096vnrupdtadq",
+      "reference_height": "10842134",
+      "delegations": [],
+      "unbonding": [],
+      "status": "reference_only"
+    },
+    "active_delegation": {
+      "chain_id": "qorechain-diana",
+      "rest_url": "https://api-testnet.qore.host",
+      "provider": "qor1pyseeh9dx6jqah4hnkgwpzk3gz4jt2xrxmk26j",
+      "reference_height": "10842135",
+      "delegations": [
+        {
+          "delegation": {
+            "delegator_address": "qor1pyseeh9dx6jqah4hnkgwpzk3gz4jt2xrxmk26j",
+            "validator_address": "qorvaloper1gyvjym2qmf4fckpn68ehkwj9yr30eelpuxdx0y",
+            "shares": "316294255.685176263968015059"
+          },
+          "balance": {
+            "denom": "uqor",
+            "amount": "310000000"
+          }
+        },
+        {
+          "delegation": {
+            "delegator_address": "qor1pyseeh9dx6jqah4hnkgwpzk3gz4jt2xrxmk26j",
+            "validator_address": "qorvaloper1vt8fhgf39aa0apysmf02gxxrcrwlkv30zfdnnh",
+            "shares": "367309458.200402881428917817"
+          },
+          "balance": {
+            "denom": "uqor",
+            "amount": "360000000"
+          }
+        },
+        {
+          "delegation": {
+            "delegator_address": "qor1pyseeh9dx6jqah4hnkgwpzk3gz4jt2xrxmk26j",
+            "validator_address": "qorvaloper1hz907zyx2t9ax2fj0y8hhspc5rpnxueglvgg7t",
+            "shares": "900000000.000000000000000000"
+          },
+          "balance": {
+            "denom": "uqor",
+            "amount": "900000000"
+          }
+        }
+      ],
+      "unbonding": [],
+      "status": "reference_only"
+    },
+    "unbonding_delegation": {
+      "chain_id": "qorechain-diana",
+      "rest_url": "https://api-testnet.qore.host",
+      "provider": "qor1p2ej7vy6gwv4zludty9tw23u2sy3f7fn3e54cz",
+      "reference_height": "10842136",
+      "delegations": [
+        {
+          "delegation": {
+            "delegator_address": "qor1p2ej7vy6gwv4zludty9tw23u2sy3f7fn3e54cz",
+            "validator_address": "qorvaloper1gyvjym2qmf4fckpn68ehkwj9yr30eelpuxdx0y",
+            "shares": "18365472.910752052223730008"
+          },
+          "balance": {
+            "denom": "uqor",
+            "amount": "18000000"
+          }
+        }
+      ],
+      "unbonding": [
+        {
+          "delegator_address": "qor1p2ej7vy6gwv4zludty9tw23u2sy3f7fn3e54cz",
+          "validator_address": "qorvaloper1gyvjym2qmf4fckpn68ehkwj9yr30eelpuxdx0y",
+          "entries": [
+            {
+              "creation_height": "9972557",
+              "completion_time": "2026-12-03T20:38:05.543468050Z",
+              "initial_balance": "19999999",
+              "balance": "19999999",
+              "unbonding_id": "42",
+              "unbonding_on_hold_ref_count": "0"
+            },
+            {
+              "creation_height": "9972598",
+              "completion_time": "2026-12-03T20:39:04.084105046Z",
+              "initial_balance": "28499999",
+              "balance": "28499999",
+              "unbonding_id": "43",
+              "unbonding_on_hold_ref_count": "0"
+            }
+          ]
+        }
+      ],
+      "status": "reference_only"
+    }
+  }
+}

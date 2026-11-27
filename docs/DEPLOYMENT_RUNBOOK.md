@@ -202,3 +202,39 @@ through the bridge; G0-C mapped escrow sender and EVM window scope; G0-D real
 bridge atomicity, empty/malformed response, and response encoding; G0-E governance
 upload/allowlist/code pin. See `docs/FEASIBILITY_SPIKES.md` and
 `docs/decisions/ADR-0008-local-mocks.md`.
+
+## G0-A read-only probe verification
+
+Run the package check from the repository root using Python 3. It verifies the
+accepted Wasm checksum and that the archived Proposal A payload expands to those
+exact bytes.
+
+```sh
+python3 scripts/check-staking-probe.py
+python3 scripts/check-staking-probe.py --provider "$PROVIDER_ADDRESS"
+```
+
+The second command captures public delegations and unbonding entries. The
+[27 November reference captures](evidence/g0-a-staking-reference.json) identify
+public addresses for zero delegations, multiple delegations, and unbonding.
+Refresh those addresses before running the probe because their stake can change.
+After an authorized probe execution, query promptly because `LastResult` holds
+only the latest observation. Save the JSON alongside the corresponding
+transaction hash.
+
+```sh
+python3 scripts/check-staking-probe.py \
+  --provider "$PROVIDER_ADDRESS" --probe-contract "$PROBE_ADDRESS"
+```
+
+The tool verifies the deployed checksum and compares validator, denomination,
+and amount at the block recorded by the probe. It requires a REST gateway that
+serves historical state and returns the queried height header. Use `--rest` for
+another Diana gateway if the default gateway prunes that height or strips the
+header. If staking changes in the same block as the probe execution, repeat on
+a quiet block because the REST reference reflects end-of-block state.
+
+Run the comparison for the cases in `FEASIBILITY_SPIKES.md`, including a provider
+with nonzero unbonding stake. Preserve the Native and bridge execution receipts
+separately to establish which path produced each result. The checker performs
+public reads only, and a matching sample leaves the remaining G0-A cases open.
