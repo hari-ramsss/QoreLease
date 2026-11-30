@@ -33,7 +33,7 @@ echo "=== EVM escrow: inspect booking balances and rollback with a mocked bridge
 cd "$repo_root/contracts/evm"
 forge test -vv --match-path 'test/QoreLeaseEscrow.t.sol'
 
-echo "=== Provider adapter: run a local HTTP workload and produce mock delivery reports ==="
+echo "=== Provider adapter: extract sample invoices and sign delivery reports locally ==="
 cd "$repo_root/services/provider-adapter"
 "$node_bin" --experimental-strip-types --test src/adapter.test.ts
 "$node_bin" --experimental-strip-types src/e2e.ts
