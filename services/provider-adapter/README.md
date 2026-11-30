@@ -1,24 +1,54 @@
-# QoreLease provider adapter (TypeScript)
+# QoreLease provider adapter and monitor
 
-Minimal reservation-gated execution service. No cloud GPU or real LLM is used.
+The adapter reads the Native reservation and slot before dispatching a fixed
+invoice extraction workload. It checks job and slot terms, provider, service,
+capacity, and time window. The local API extracts invoice ID, vendor, and total
+from source text. Each monitor independently requests that fixed workload and
+signs its observations for the configured escrow.
 
-## Run
+## Run locally
 
-Node >= 22.6 with native TypeScript type stripping:
+Node.js 22.6 or later is required.
 
-```powershell
-npm test        # 7 local adapter tests
-npm run e2e     # local OpenAI-compatible HTTP workload + two monitor reports
+```sh
+npm ci
+npm test
+npm run e2e
 ```
 
-## What it enforces
+The demo uses an in-memory reservation, a localhost invoice API, and two
+temporary EVM signing identities. It produces signed reports and settlement
+calldata for a local target. The Foundry suite exercises payout, refund, and
+bridge rollback with mock contracts.
 
-`ProviderAdapter.execute` queries a Native client for the reservation and slot,
-then verifies the job id, provider id, slot id, service type, terms hash, active
-status, time window, and permitted units before dispatching any request. It
-records request counts, failures, latency statistics, output hashes, and a
-canonical evidence digest.
+## Use after deployment
 
-The local workload is an OpenAI-compatible HTTP mock in `src/workload.ts`. The
-monitor reports in `src/monitor.ts` are deterministic local attestations, not
-real signatures, not a quorum, and not Diana PQC-precompile evidence.
+Run one monitor process per independently operated identity. Each job
+configuration JSON contains `target` (`chainId` and `escrow`), `restUrl`,
+`registry` (the deployed Native address), `endpoint` (the OpenAI-compatible
+invoice API URL), and `job` (the [Job fields](src/types.ts)). Use the job ID,
+job and slot terms hashes, timing, service type and units of the real
+reservation. The endpoint must serve the same fixed workload to both monitors.
+Monitor observations are separate measurement calls. They do not increase the
+number of units the escrow can pay for.
+
+Configure each process's EVM signing key locally through
+`QORELEASE_MONITOR_PRIVATE_KEY`. The escrow administrator must authorize the
+corresponding public address. Each operator runs:
+
+```sh
+npm run --silent monitor -- observe job.json > monitor-a.json
+```
+
+A relayer prepares `settleWithEvidence` calldata for the escrow using the two
+signed reports:
+
+```sh
+npm run --silent monitor -- encode monitor-a.json monitor-b.json
+```
+
+Both commands perform reads and local signing or encoding. Submit the encoded
+transaction through the configured EVM signing flow before the job deadline.
+Allow enough time for measurements and settlement before the window closes.
+See the [monitoring decision](../../docs/decisions/ADR-0004-monitor-quorum.md)
+for how SLA failure and corroboration affect payment.

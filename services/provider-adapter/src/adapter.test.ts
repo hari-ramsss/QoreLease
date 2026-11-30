@@ -3,13 +3,15 @@ import { test } from "node:test";
 import { ProviderAdapter, AdapterError } from "./adapter.ts";
 import {
   InMemoryNativeClient,
-  canonicalJson,
+  CosmWasmNativeClient,
   fixtureJob,
   fixtureReservation,
   fixtureSlot,
 } from "./nativeClient.ts";
 import { DeterministicWorkloadClient } from "./workload.ts";
-import { generateDeliveryReport } from "./monitor.ts";
+import { recoverTypedDataAddress } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { deliveryDomain, deliveryReportTypes, encodeSettlement, observeDelivery, typedReport } from "./monitor.ts";
 
 const NOW = 1_750_000_000;
 
@@ -92,15 +94,58 @@ test("released reservation is rejected and invalid job id fails fast", async () 
   assert.equal(workload.calls, 0);
 });
 
-test("delivery evidence includes job id and terms hash and monitor binds to it", async () => {
-  const { job, adapter } = setup({ requestedUnits: 5 });
-  const report = await adapter.execute(job);
-  const monitorA = generateDeliveryReport(report, "monitor-1");
-  const monitorB = generateDeliveryReport(report, "monitor-2");
-  assert.equal(monitorA.jobId, job.jobId);
-  assert.equal(monitorA.termsHash, job.termsHash);
-  assert.equal(monitorA.deliveredUnits, 5);
-  assert.notEqual(monitorA.reportHash, monitorB.reportHash);
-  const canonical = canonicalJson({ jobId: report.jobId, termsHash: report.termsHash });
-  assert.match(canonical, /"jobId"/);
+test("independent observations produce EIP-712 signatures and settlement calldata", async () => {
+  const first = setup({ requestedUnits: 5 });
+  const second = setup({ requestedUnits: 5 });
+  const target = { chainId: 31337, escrow: "0x0000000000000000000000000000000000000001" } as const;
+  const signerA = privateKeyToAccount("0x" + "01".repeat(32) as `0x${string}`);
+  const signerB = privateKeyToAccount("0x" + "02".repeat(32) as `0x${string}`);
+  const reportA = await observeDelivery(first.adapter, first.job, signerA, target);
+  const reportB = await observeDelivery(second.adapter, second.job, signerB, target);
+
+  assert.equal(first.workload.calls, 5);
+  assert.equal(second.workload.calls, 5);
+  assert.equal(reportA.report.jobId, first.job.jobId);
+  assert.equal(reportA.report.termsHash, first.job.termsHash);
+  assert.equal(reportA.report.deliveredUnits, 5);
+  assert.equal(reportA.report.resultsHash, reportB.report.resultsHash);
+  assert.notEqual(reportA.signature, reportB.signature);
+  assert.equal(await recoverTypedDataAddress({
+    domain: deliveryDomain(target), types: deliveryReportTypes, primaryType: "DeliveryReport",
+    message: typedReport(reportA.report), signature: reportA.signature,
+  }), signerA.address);
+  assert.match(encodeSettlement(reportA, reportB), /^0x[0-9a-f]+$/);
+});
+
+test("a slot with distinct published terms is enforced and only opens at its start time", async () => {
+  const { job, native, adapter, workload } = setup({ slotTermsHash: `0x${"2".repeat(64)}` });
+  const slot = fixtureSlot(job, { startTime: NOW + 1, termsHash: job.slotTermsHash });
+  native.seedSlot(slot);
+  await assert.rejects(adapter.execute(job), { code: "WORK_WINDOW_NOT_OPEN" });
+  assert.equal(workload.calls, 0);
+  native.setClock(NOW + 1);
+  assert.equal((await adapter.execute(job)).completedUnits, 70);
+});
+
+test("Native REST queries use registry data and reject unsafe amounts", async () => {
+  const { job } = setup();
+  let units = "70";
+  const request: typeof fetch = async (input) => {
+    const path = String(input).split("/smart/")[1];
+    const query = JSON.parse(Buffer.from(decodeURIComponent(path), "base64").toString());
+    if (query.reservation) {
+      assert.deepEqual(query.reservation, { job_id: job.jobId });
+      return Response.json({ data: { job_id: job.jobId, provider_id: job.providerId,
+        slot_id: job.slotId, terms_hash: job.termsHash, units, status: "active", expires_at: job.deadline } });
+    }
+    assert.deepEqual(query.slot, { provider_id: job.providerId, slot_id: job.slotId });
+    return Response.json({ data: { slot: { provider_id: job.providerId, slot_id: job.slotId,
+      service_type: job.serviceType, start_time: 1_700_000_000, end_time: job.deadline,
+      total_units: "100", reserved_units: "70", consumed_units: "0", terms_hash: job.termsHash, active: true } } });
+  };
+  const client = new CosmWasmNativeClient("https://diana.example", "qor1test", request);
+  assert.equal((await client.queryReservation(job.jobId))?.units, 70);
+  assert.equal((await client.querySlot(job.providerId, job.slotId))?.totalUnits, 100);
+  units = "9007199254740992";
+  await assert.rejects(client.queryReservation(job.jobId), /unsafe Native registry integer/);
 });
