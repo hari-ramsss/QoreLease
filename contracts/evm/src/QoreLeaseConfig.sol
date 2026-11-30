@@ -67,8 +67,4 @@ abstract contract QoreLeaseMonitorRoles {
 
     function _authorizeMonitor(address monitor, bool allowed) internal virtual;
 
-    modifier onlyAuthorizedMonitor() {
-        if (!authorizedMonitor[msg.sender]) revert UnknownMonitor(msg.sender);
-        _;
-    }
 }
