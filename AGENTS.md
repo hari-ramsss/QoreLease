@@ -4,7 +4,7 @@
 
 QoreLease is a Cross-VM hackathon project for booking API or AI-inference capacity and settling payment against measured delivery. The first workload is document extraction or structured inference. The target is QoreChain’s Diana testnet (`qorechain-diana`, expected EVM chain ID `9800`). Confirm chain settings before live work.
 
-The README’s **Phase 1 local implementation** covers the core protocol design, Native registry, EVM escrow and bridge wrapper, and the first provider adapter. The Phase 5 implementation adds a Native REST client, fixed workload, and signed monitor settlement, verified locally. Phase 0 produced a reproducible staking probe and Proposal A, submitted on Diana as proposal #58. Diana feasibility, live Phase 5 verification, and the UI remain open. Check the latest code and evidence before updating these statuses.
+The README’s **Phase 1 local implementation** covers the core protocol design, Native registry, EVM escrow and bridge wrapper, and the first provider adapter. The Phase 5 implementation adds a Native REST client, fixed workload, and signed monitor settlement, verified locally. The [Phase 6 judging demo](docs/DEMO.md) runs the local booking flow in a browser. Phase 0 produced a reproducible staking probe and Proposal A, submitted on Diana as proposal #58. Diana feasibility, live Phase 5 verification, and the live wallet interface remain open. Check the latest code and evidence before updating these statuses.
 
 ## Where to work
 
@@ -31,7 +31,7 @@ Run these from the repository root. Establish the relevant baseline before chang
 
 Foundry uses Solidity `0.8.24` and the tests require `forge-std` pinned to `v1.9.6` (`3b20d60d14b343ee4f908cb8079495c07f5e8981`). The adapter expects Node `>=22.6` and the HTTP demo needs permission to bind localhost. Run `bash scripts/local-e2e.sh` for the combined demo. See the [test plan](docs/TEST_PLAN.md) for the dependency setup and Windows launcher.
 
-The [committed baseline](docs/TEST_PLAN.md) records 12 Rust, 13 Foundry, and 7 adapter tests passing, plus a [combined local demo](docs/evidence/local-e2e.log). The demo runs separate Rust, Solidity, and adapter stages with mocked staking, bridge, token, or workload behavior. Report fresh results separately from recorded results and distinguish local evidence from Diana evidence.
+The [test plan](docs/TEST_PLAN.md) records the current local suites and links to the historical combined run. The Rust and EVM stages use mocked staking, bridge and token behavior. The browser demo runs the invoice workload and settles on a local EVM. Report fresh results separately from recorded results and distinguish local evidence from Diana evidence.
 
 ## Next milestones
 

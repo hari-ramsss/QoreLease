@@ -841,6 +841,11 @@ still outstanding. The phase numbering below is historical, not a live checklist
 
 ### Phase 6 — Minimal UI and demo hardening
 
+The [local judging demo](docs/DEMO.md) runs the booking, overbooking rejection,
+invoice workload, and signed settlement from a browser. It also exposes the
+local rollback checks and a separate read of Diana's public network status.
+Live transaction and wallet views still depend on deployment.
+
 - Provider view: register status, bond, published slots, reservations.
 - Buyer view: request, offer, reserve, escrow, evidence and settlement.
 - Monitor view / operator console: run checks and inspect signed reports.
