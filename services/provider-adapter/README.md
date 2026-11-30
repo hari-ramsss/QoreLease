@@ -21,6 +21,9 @@ temporary EVM signing identities. It produces signed reports and settlement
 calldata for a local target. The Foundry suite exercises payout, refund, and
 bridge rollback with mock contracts.
 
+Run `npm run demo` for the [browser judging demo](../../docs/DEMO.md).
+It uses Anvil and relays the signed reports to a local Solidity escrow.
+
 ## Use after deployment
 
 Run one monitor process per independently operated identity. Each job

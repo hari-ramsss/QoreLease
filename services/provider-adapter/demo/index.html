@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QoreLease · Booking demo</title>
+  <link rel="stylesheet" href="/demo.css">
+  <script type="module" src="/demo.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap header">
+      <a class="wordmark" href="/" aria-label="QoreLease home"><span class="mark" aria-hidden="true"></span>QoreLease<span class="divider"></span><span class="product-label">Booking demo</span></a>
+      <span class="pill muted">Local test environment</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">QoreChain Cross-VM</p>
+        <h1 id="title">Book capacity.<br>Pay for delivery.</h1>
+        <p class="lede">Follow a 70-invoice job from reservation to payout. See what happens when a second buyer asks for more capacity than the provider has left.</p>
+      </div>
+      <div class="control">
+        <button id="run" type="button">Run local demo</button>
+        <p id="status" role="status" aria-live="polite">Ready to run on a local EVM with a mocked Native bridge and fUSD token.</p>
+      </div>
+    </section>
+
+    <section class="board" aria-label="Booking and delivery">
+      <article class="card capacity">
+        <div class="card-heading"><h2>Provider capacity</h2><span class="lane">Native</span></div>
+        <p class="subject">Provider A <span>Invoice extraction</span></p>
+        <div class="metric"><strong id="available">100</strong><span>units left at booking</span></div>
+        <progress id="capacity" max="100" value="0" aria-label="Reserved capacity"></progress>
+        <div class="capacity-label"><span><strong id="reserved">0</strong> reserved at booking</span><span><strong id="total">100</strong> published</span></div>
+        <p class="footnote" id="bond">The Native registry test checks collateral release at settlement.</p>
+      </article>
+
+      <article class="card">
+        <div class="card-heading"><h2>Buyer requests</h2><span class="lane">EVM escrow</span></div>
+        <div class="request"><div><strong>Buyer A</strong><p>70 invoice requests</p></div><span id="buyer-a" class="pill muted">Ready</span></div>
+        <div class="request"><div><strong>Buyer B</strong><p>50 invoice requests</p></div><span id="buyer-b" class="pill muted">Ready</span></div>
+        <p class="footnote" id="buyer-balance">The second request tests whether an overbooking attempt leaves the buyer’s funds intact.</p>
+      </article>
+
+      <article class="card">
+        <div class="card-heading"><h2>Delivery evidence</h2><span class="lane">Off-chain</span></div>
+        <div class="metric"><strong id="delivered">—</strong><span>invoices processed</span></div>
+        <div class="data-row"><span>Failed requests</span><strong id="failed">—</strong></div>
+        <div class="data-row"><span>95th-percentile latency</span><strong id="latency">—</strong></div>
+        <details id="report-details" hidden>
+          <summary>Inspect the two signed reports</summary>
+          <pre id="reports" tabindex="0"></pre>
+        </details>
+        <p id="monitor-placeholder" class="footnote">Two test identities sign their own observations after execution.</p>
+      </article>
+
+      <article class="card settlement">
+        <div class="card-heading"><h2>Settlement</h2><span id="settlement-state" class="pill muted">Pending</span></div>
+        <div class="metric"><strong id="paid">—</strong><span>mock fUSD paid to provider</span></div>
+        <div class="data-row"><span>Held at booking</span><strong id="held">—</strong></div>
+        <div class="data-row"><span>Balance left in escrow</span><strong id="remaining">—</strong></div>
+        <details id="receipt-details" hidden>
+          <summary>Inspect local transaction receipts</summary>
+          <pre id="receipts" tabindex="0"></pre>
+        </details>
+        <p id="receipt-placeholder" class="footnote">Payout follows agreement between two authorized monitors.</p>
+      </article>
+    </section>
+
+    <section class="lower" aria-label="Verification and Diana">
+      <article class="panel">
+        <h2>Rollback checks</h2>
+        <p id="rollback">The local suite exercises overbooking, a forced EVM revert, and partial delivery.</p>
+        <ul id="checks" hidden></ul>
+      </article>
+      <article class="panel">
+        <div class="card-heading"><h2>Diana testnet</h2><button id="refresh" class="secondary" type="button">Check status</button></div>
+        <p id="network-status" role="status" aria-live="polite">Live deployment and EVM authorization are separate from the local run.</p>
+        <dl id="network" hidden>
+          <div><dt>Network / block</dt><dd id="chain"></dd></div>
+          <div><dt>Bridge precompile</dt><dd id="bridge"></dd></div>
+          <div><dt>Allowlisted targets</dt><dd id="targets"></dd></div>
+          <div><dt>Probe proposal #58</dt><dd id="proposal"></dd></div>
+          <div><dt>QoreLease contracts</dt><dd>Deployment pending</dd></div>
+          <div><dt>EVM wallet window</dt><dd>Deployment wallet pending</dd></div>
+        </dl>
+        <a href="https://api-testnet.qore.host/cosmos/gov/v1/proposals/58" target="_blank" rel="noopener noreferrer">View proposal #58</a>
+      </article>
+    </section>
+  </main>
+</body>
+</html>
