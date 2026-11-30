@@ -25,3 +25,8 @@ node_modules/
 /qore.tgz
 /qorechaind
 /lib/*.so
+
+# Local QoreChain signing keys
+/pqc/
+*.dilithium
+*.dilithium:Zone.Identifier
