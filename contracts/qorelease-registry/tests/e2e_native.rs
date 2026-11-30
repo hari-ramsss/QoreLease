@@ -187,4 +187,8 @@ fn local_e2e_no_overbooking_and_finalization() {
     assert_eq!(bond.bond.available_uqor, Uint128::new(1_000));
     assert_eq!(bond.bond.locked_uqor, Uint128::zero());
     assert_eq!(bond.withdrawable_uqor, Uint128::new(1_000));
+    println!(
+        "QORELEASE_DEMO_BOND {} {}",
+        bond.bond.available_uqor, bond.bond.locked_uqor
+    );
 }
