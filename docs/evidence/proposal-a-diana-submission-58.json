@@ -1,0 +1,27 @@
+{
+  "chain_id": "qorechain-diana",
+  "tx_hash": "3F993A514B86832A719FB0866530F2D559AFB8AB153BF9135C287F02FAA749EA",
+  "height": "11020887",
+  "timestamp": "2026-11-30T09:30:44Z",
+  "gas_used": "11588731",
+  "gas_wanted": "15065437",
+  "transaction_code": 0,
+  "proposal_id": "58",
+  "title": "Diana: store QoreLease staking feasibility probe",
+  "status_at_verification": "PROPOSAL_STATUS_VOTING_PERIOD",
+  "proposer": "qor18hwydk93tan9m3z759gv6f29207es5fzywpmxl",
+  "total_deposit": [
+    {
+      "denom": "uqor",
+      "amount": "10000000"
+    }
+  ],
+  "fee": [
+    {
+      "denom": "uqor",
+      "amount": "1506544"
+    }
+  ],
+  "voting_start_time": "2026-11-30T09:30:44.242191826Z",
+  "voting_end_time": "2026-11-30T13:30:44.242191826Z"
+}

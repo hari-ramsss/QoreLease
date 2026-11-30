@@ -3,8 +3,8 @@
  *
  * Steps 1-9 and 13 are proven by `contracts/qorelease-registry/tests/e2e_native.rs`
  * and `contracts/evm/test/QoreLeaseEscrow.t.sol`. This script drives the provider
- * adapter against a real local OpenAI-compatible HTTP endpoint, then builds two
- * independent local monitor reports. It does NOT call Diana or claim Diana proof.
+ * adapter against a local OpenAI-compatible HTTP mock, then builds two mock
+ * monitor reports.
  */
 import { createOpenAICompatServer, HttpWorkloadClient } from "./workload.ts";
 import { ProviderAdapter } from "./adapter.ts";
@@ -47,7 +47,7 @@ async function main(): Promise<void> {
       }),
     );
 
-    console.log("STEP 11: independent monitors attest to the delivery report");
+    console.log("STEP 11: generate two mock monitor reports for the delivery");
     const reports = ["monitor-1", "monitor-2"].map((id) => generateDeliveryReport(report, id));
     for (const item of reports) {
       console.log(JSON.stringify(item));

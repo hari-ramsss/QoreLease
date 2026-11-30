@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
+import {console2} from "forge-std/console2.sol";
 import {QoreLeaseEscrow} from "../src/QoreLeaseEscrow.sol";
 import {CrossVMBridgeService} from "../src/CrossVMBridgeService.sol";
 import {CrossVMResponseCodec} from "../src/CrossVMResponseCodec.sol";
@@ -24,7 +25,8 @@ contract QoreLeaseEscrowTest is Test {
     address internal constant PROVIDER = address(0xC1C);
     address internal constant MONITOR = address(0xD1D);
 
-    uint256 internal constant PRICE = 1_000_000; // 1 fUSD at 6 decimals
+    uint256 internal constant FUSD_UNIT = 1_000_000; // Mock fUSD has six decimals.
+    uint256 internal constant PRICE = FUSD_UNIT;
     string internal constant PROVIDER_ID = "provider-a";
     string internal constant SLOT_ID = "slot-1";
     string internal constant NATIVE_TARGET = "qor1localnativeregistry";
@@ -105,11 +107,21 @@ contract QoreLeaseEscrowTest is Test {
         vm.prank(BUYER_B);
         escrow.acceptOffer(jobB);
 
-        assertEq(fusd.balanceOf(BUYER_B), before, "buyer B fUSD must be unchanged");
-        assertEq(fusd.balanceOf(address(escrow)), 70 * PRICE, "escrow must hold only job A funds");
-        assertEq(nativeRegistry.totalReserved(), 70, "native capacity must not overbook");
+        uint256 afterRejection = fusd.balanceOf(BUYER_B);
+        uint256 heldInEscrow = fusd.balanceOf(address(escrow));
+        uint256 reserved = nativeRegistry.totalReserved();
+        assertEq(afterRejection, before, "buyer B fUSD must be unchanged");
+        assertEq(heldInEscrow, 70 * PRICE, "escrow must hold only job A funds");
+        assertEq(reserved, 70, "native capacity must not overbook");
         (QoreLeaseEscrow.JobState stateB, , , , , , , ) = escrow.getJobStatus(jobB);
         assertEq(uint8(stateB), uint8(QoreLeaseEscrow.JobState.Created), "reverted acceptOffer must leave job Created");
+
+        console2.log("Buyer A booked capacity units:", reserved);
+        console2.log(
+            "Buyer B's request for 50 units was rejected. Capacity remaining:", nativeRegistry.capacity() - reserved
+        );
+        console2.log("Buyer B's mock fUSD balance before and after:", before / FUSD_UNIT, afterRejection / FUSD_UNIT);
+        console2.log("Mock fUSD held in escrow for Buyer A:", heldInEscrow / FUSD_UNIT);
     }
 
     // ------------------------------------------------------------ failure paths
