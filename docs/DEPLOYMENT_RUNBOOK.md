@@ -258,3 +258,14 @@ Refresh the fee parameters before submission.
 This result estimates proposal submission. Signing and broadcast still require
 an authorized signer and separate approval. The proposal is unsubmitted and
 the probe has yet to run on Diana.
+
+## Proposal A submission — 30 November 2026
+
+Diana accepted the authorized upload-only transaction at block `11020887`.
+The committed transaction returned code `0` and created proposal `58`. Its
+verified post-submission status was `PROPOSAL_STATUS_VOTING_PERIOD`, with voting
+scheduled to end at 13:30:44 UTC on 30 November 2026. The vote outcome and code
+storage are pending. See the [submission evidence](evidence/proposal-a-diana-submission-58.json).
+
+After the vote, query proposal `58` and confirm it passed before looking up the
+store-code event and comparing the stored code checksum with the accepted probe.

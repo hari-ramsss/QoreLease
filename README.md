@@ -36,8 +36,8 @@ current interface/test documents before making changes.
 2. The Phase 1 code lives in `contracts/qorelease-registry/` (Native),
    `contracts/evm/` (Solidity escrow and bridge service), and
    `services/provider-adapter/` (TypeScript). Run
-   `powershell -ExecutionPolicy Bypass -File scripts/local-e2e.ps1` to reproduce
-   the local tests before changing anything.
+   `bash scripts/local-e2e.sh` to reproduce the local demo. See
+   [the test plan](docs/TEST_PLAN.md) for dependency setup and the PowerShell launcher.
 3. The accepted `contracts/staking-probe/`, optimized Wasm, checksums, evidence,
    and Proposal A artifacts must be preserved. They are not product code.
 4. G0-A..E are still **NOT VERIFIED on Diana**. Local mocks prove logic only;
@@ -990,10 +990,10 @@ The next coding session should do the following:
 
 1. Read `README.md` sections 0 and 4, `docs/FEASIBILITY_SPIKES.md`,
    `docs/INTERFACES.md`, `docs/TEST_PLAN.md`, and `docs/decisions/ADR-*.md`.
-2. Reproduce the local baseline: `cargo test --locked` in
-   `contracts/qorelease-registry/`, `bash docs/evidence/run-foundry-tests.sh`
-   in WSL2, and `powershell -ExecutionPolicy Bypass -File scripts/local-e2e.ps1`.
-   Do not change contract logic without making these pass first.
+2. Reproduce the local baseline with `cargo test --locked` in
+   `contracts/qorelease-registry/` and `bash scripts/local-e2e.sh` from the repo
+   root. See [the test plan](docs/TEST_PLAN.md) for prerequisites. Do not change
+   contract logic without making these pass first.
 3. Work on the **open gates**, not on re-creating the probe or rewriting Phase 1:
    - G0-A: get the accepted probe or new registry executed on Diana and record
      the staking result plus bonded-vs-unbonding semantics.

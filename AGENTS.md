@@ -29,7 +29,7 @@ Run these from the repository root. Establish the relevant baseline before chang
 (cd services/provider-adapter && npm run e2e)
 ```
 
-Foundry uses Solidity `0.8.24` and the tests require `forge-std` pinned to `v1.9.6` (`3b20d60d14b343ee4f908cb8079495c07f5e8981`). The adapter expects Node `>=22.6` and the HTTP demo needs permission to bind localhost. The combined runners in `scripts/` and the Foundry runner in `docs/evidence/` contain checkout-specific Windows/WSL paths. Use the per-component commands on other checkouts.
+Foundry uses Solidity `0.8.24` and the tests require `forge-std` pinned to `v1.9.6` (`3b20d60d14b343ee4f908cb8079495c07f5e8981`). The adapter expects Node `>=22.6` and the HTTP demo needs permission to bind localhost. Run `bash scripts/local-e2e.sh` for the combined demo. See the [test plan](docs/TEST_PLAN.md) for the dependency setup and Windows launcher.
 
 The [committed baseline](docs/TEST_PLAN.md) records 12 Rust, 13 Foundry, and 7 adapter tests passing, plus a [combined local demo](docs/evidence/local-e2e.log). The demo runs separate Rust, Solidity, and adapter stages with mocked staking, bridge, token, or workload behavior. Report fresh results separately from recorded results and distinguish local evidence from Diana evidence.
 
@@ -45,7 +45,7 @@ The [committed baseline](docs/TEST_PLAN.md) records 12 Rust, 13 Foundry, and 7 a
 | G0-B · Native bank effects | Verify Native balance changes initiated through the bridge and their rollback. |
 | G0-C · Authorization | Verify the actual escrow’s mapped `qor1…` caller identity and the EVM authorization window. |
 | G0-D · Atomicity | Capture real bridge response encoding. Prove Native rejection rolls back the EVM payment hold and a later EVM revert rolls back Native state. Cover the response cases in the feasibility record. |
-| G0-E · Governance | Verify the upload and instantiation path, target allowlist, and code pin. Proposal A is an unsigned probe-only review bundle. The runbook records the outstanding gas simulation and fee review. |
+| G0-E · Governance | Verify the upload and instantiation path, target allowlist, and code pin. The probe upload was submitted as Diana proposal #58. See the [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md) for the recorded status. |
 
 ## Implementation and evidence rules
 
