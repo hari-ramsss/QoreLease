@@ -267,5 +267,14 @@ verified post-submission status was `PROPOSAL_STATUS_VOTING_PERIOD`, with voting
 scheduled to end at 13:30:44 UTC on 30 November 2026. The vote outcome and code
 storage are pending. See the [submission evidence](evidence/proposal-a-diana-submission-58.json).
 
-After the vote, query proposal `58` and confirm it passed before looking up the
-store-code event and comparing the stored code checksum with the accepted probe.
+Check the proposal and stored code from the repository root:
+
+```sh
+python3 scripts/check-staking-probe.py --proposal-id 58
+```
+
+The checker compares the on-chain proposal messages with the reviewed proposal.
+After passage, it locates the governance-stored code and hashes the Wasm bytes
+served by Diana. If the checksum matches multiple code IDs, identify the correct
+ID from the governance execution's store-code event before instantiating. Keep
+the verified code ID and checksum with the Phase 0 evidence.
