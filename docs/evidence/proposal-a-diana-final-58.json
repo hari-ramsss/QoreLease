@@ -1,0 +1,18 @@
+{
+  "chain_id": "qorechain-diana",
+  "proposal_id": "58",
+  "title": "Diana: store QoreLease staking feasibility probe",
+  "status": "PROPOSAL_STATUS_REJECTED",
+  "failed_reason": "proposal did not get enough votes to pass",
+  "final_tally_result": {
+    "yes_count": "0",
+    "abstain_count": "0",
+    "no_count": "0",
+    "no_with_veto_count": "0"
+  },
+  "submit_time": "2026-11-30T09:30:44.242191826Z",
+  "voting_start_time": "2026-11-30T09:30:44.242191826Z",
+  "voting_end_time": "2026-11-30T13:30:44.242191826Z",
+  "checked_at_local": "2026-11-30T20:22:55+05:30",
+  "source_endpoint": "https://api-testnet.qore.host/cosmos/gov/v1/proposals/58"
+}
