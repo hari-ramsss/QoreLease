@@ -691,6 +691,21 @@ fn release(
     let mut reservation = RESERVATIONS
         .may_load(deps.storage, &job_id)?
         .ok_or_else(|| StdError::not_found("reservation"))?;
+    if reservation.status == ReservationStatus::Released && info.sender == config.authorized_escrow {
+        let slot = SLOTS.load(
+            deps.storage,
+            (&reservation.provider_id, &reservation.slot_id),
+        )?;
+        return Ok(wire_response(
+            3,
+            &job_id,
+            &reservation.terms_hash,
+            reservation.units,
+            Uint128::zero(),
+            available_units(&slot)?,
+        )
+        .add_attribute("action", "release_already_complete"));
+    }
     if reservation.status != ReservationStatus::Active {
         return Err(ContractError::InvalidReservationState);
     }
@@ -1315,13 +1330,23 @@ mod tests {
             reserve(deps.as_mut(), after_expiry.clone(), JOB_B, 1).unwrap_err(),
             ContractError::SlotExpired
         );
-        release(
+        let initial = release(
             deps.as_mut(),
-            after_expiry,
+            after_expiry.clone(),
             mock_info("anyone", &[]),
             JOB_A.into(),
         )
         .unwrap();
+        let bond = load_bond(&deps.storage, PROVIDER_ID).unwrap();
+        let retry = release(
+            deps.as_mut(),
+            after_expiry,
+            mock_info(ESCROW, &[]),
+            JOB_A.into(),
+        )
+        .unwrap();
+        assert_eq!(initial.data, retry.data);
+        assert_eq!(load_bond(&deps.storage, PROVIDER_ID).unwrap(), bond);
     }
 
     #[test]
