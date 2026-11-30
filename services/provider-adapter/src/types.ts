@@ -29,8 +29,12 @@ export interface Job {
   providerId: string;
   slotId: string;
   termsHash: string;
+  /** Legacy jobs used the same hash for job terms and slot terms. */
+  slotTermsHash?: string;
   serviceType: string;
   requestedUnits: number;
+  /** Unix seconds for the earliest job execution, if more restrictive than the slot. */
+  startTime?: number;
   /** Maximum units the buyer's terms permit for this job. */
   permittedUnits: number;
   /** Unix seconds deadline for execution. */
@@ -68,6 +72,7 @@ export interface ExecutionReport {
   termsHash: string;
   serviceType: string;
   requestedUnits: number;
+  attemptedUnits: number;
   completedUnits: number;
   failedUnits: number;
   avgLatencyMs: number;
@@ -76,16 +81,4 @@ export interface ExecutionReport {
   evidenceHash: string;
   startedAt: number;
   finishedAt: number;
-}
-
-export interface DeliveryReport {
-  monitorId: string;
-  jobId: string;
-  termsHash: string;
-  deliveredUnits: number;
-  failedUnits: number;
-  p95LatencyMs: number;
-  reportHash: string;
-  /** Local mock attestation; NOT a real signature or a Diana precompile result. */
-  mockAttestation: string;
 }

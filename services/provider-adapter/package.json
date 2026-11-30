@@ -9,6 +9,10 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --test src/adapter.test.ts",
-    "e2e": "node --experimental-strip-types src/e2e.ts"
+    "e2e": "node --experimental-strip-types src/e2e.ts",
+    "monitor": "node --experimental-strip-types src/monitor-job.ts"
+  },
+  "dependencies": {
+    "viem": "2.58.8"
   }
 }

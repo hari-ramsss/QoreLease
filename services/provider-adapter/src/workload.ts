@@ -30,100 +30,96 @@ export class DeterministicWorkloadClient implements WorkloadClient {
   }
 }
 
-/**
- * Minimal local OpenAI-compatible mock service. It accepts POST
- * /v1/chat/completions and returns a deterministic document-extraction result.
- * No cloud GPU or real LLM inference is involved.
- */
-export function createOpenAICompatServer(options: { failureEvery?: number } = {}): Server {
-  const failureEvery = options.failureEvery ?? 0;
-  let calls = 0;
+/** A fixed-format invoice extraction workload served over HTTP. */
+export function createOpenAICompatServer(): Server {
   return createServer((req, res) => {
-    if (req.method !== "POST" || !req.url?.startsWith("/v1/chat/completions")) {
-      res.writeHead(404, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: "not found" }));
+    const reply = (status: number, body: object) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
+      reply(404, { error: "not found" });
       return;
     }
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= 8_192) chunks.push(chunk);
+    });
     req.on("end", () => {
-      calls += 1;
-      let jobId = "unknown";
+      if (size > 8_192) {
+        reply(413, { error: "request is too large" });
+        return;
+      }
       try {
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
           messages?: Array<{ content?: string }>;
         };
-        const content = body.messages?.[0]?.content ?? "";
-        const marker = content.match(/job_id=([^\s]+)/);
-        if (marker) jobId = marker[1];
+        const invoice = body.messages?.[0]?.content ?? "";
+        const fields = parseInvoice(invoice);
+        reply(200, { choices: [{ message: { role: "assistant", content: JSON.stringify(fields) } }] });
       } catch {
-        // Keep the deterministic fallback id for malformed local requests.
+        reply(422, { error: "expected an invoice with ID, Vendor and Total USD fields" });
       }
-      const failed = failureEvery > 0 && calls % failureEvery === 0;
-      res.writeHead(failed ? 503 : 200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          id: `chatcmpl-local-${calls}`,
-          object: "chat.completion",
-          created: 1_750_000_000,
-          model: "local-document-extraction-mock",
-          choices: failed
-            ? []
-            : [
-                {
-                  index: 0,
-                  message: {
-                    role: "assistant",
-                    content: JSON.stringify({
-                      job_id: jobId,
-                      document_type: "invoice",
-                      fields: { vendor: "acme", total: "42.00" },
-                      status: "extracted",
-                    }),
-                  },
-                  finish_reason: "stop",
-                },
-              ],
-          usage: { prompt_tokens: 8, completion_tokens: 12, total_tokens: 20 },
-        }),
-      );
     });
   });
 }
 
-/** HTTP client for the local OpenAI-compatible workload endpoint. */
+function parseInvoice(invoice: string) {
+  const id = /^ID: ([A-Z0-9-]+)\r?$/m.exec(invoice)?.[1];
+  const vendor = /^Vendor: ([^\r\n]+)\r?$/m.exec(invoice)?.[1];
+  const total = /^Total USD: (\d+\.\d{2})\r?$/m.exec(invoice)?.[1];
+  if (!id || !vendor || !total) throw new Error("invalid invoice");
+  return { id, vendor, total };
+}
+
+/** Runs the fixed invoice corpus against an OpenAI-compatible extraction API. */
 export class HttpWorkloadClient implements WorkloadClient {
   private readonly endpoint: string;
 
   constructor(endpoint: string) {
-    this.endpoint = endpoint;
+    this.endpoint = new URL(endpoint).href;
   }
 
   async execute(input: WorkloadInput): Promise<WorkloadResponse> {
     const started = performance.now();
-    const response = await fetch(this.endpoint, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model: "local-document-extraction-mock",
-        messages: [
-          {
-            role: "user",
-            content: `Extract structured fields. job_id=${input.jobId} service=${input.serviceType} index=${input.index}`,
-          },
-        ],
-        temperature: 0,
-      }),
-    });
-    const latencyMs = Math.round((performance.now() - started) * 100) / 100;
-    const body = (await response.json()) as { id?: string };
+    const id = `INV-${input.index + 1}`;
+    const vendor = input.index % 2 === 0 ? "Acme Supplies" : "Northwind Labs";
+    const total = `${42 + input.index}.00`;
+    const invoice = `ID: ${id}\nVendor: ${vendor}\nTotal USD: ${total}`;
+    let statusCode = 0;
+    let outputHash = "";
+    try {
+      const response = await fetch(this.endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": `${input.jobId}:${input.index}`,
+        },
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({
+          model: input.serviceType,
+          messages: [{ role: "user", content: invoice }],
+          temperature: 0,
+        }),
+      });
+      statusCode = response.status;
+      if (response.ok) {
+        const body = await response.json();
+        const fields = JSON.parse(body.choices[0].message.content);
+        if (fields.id === id && fields.vendor === vendor && fields.total === total) {
+          outputHash = createHash("sha256").update(JSON.stringify({ id, vendor, total })).digest("hex");
+        }
+      }
+    } catch {
+      // Transport and invalid responses both count as failed attempts.
+    }
     return {
-      ok: response.ok,
-      statusCode: response.status,
-      latencyMs,
-      outputHash: createHash("sha256")
-        .update(`${body.id ?? "none"}:${input.jobId}:${input.index}`)
-        .digest("hex"),
+      ok: outputHash !== "",
+      statusCode,
+      latencyMs: Math.round((performance.now() - started) * 100) / 100,
+      outputHash,
     };
   }
 }

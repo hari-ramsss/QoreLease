@@ -11,6 +11,7 @@ export type AdapterErrorCode =
   | "NO_RESERVATION"
   | "RESERVATION_INACTIVE"
   | "RESERVATION_EXPIRED"
+  | "WORK_WINDOW_NOT_OPEN"
   | "PROVIDER_MISMATCH"
   | "TERMS_MISMATCH"
   | "SERVICE_MISMATCH"
@@ -64,25 +65,32 @@ export class ProviderAdapter {
     if (reservation.status !== "ACTIVE" || !slot.active) {
       throw new AdapterError("RESERVATION_INACTIVE", "Native reservation is not active");
     }
-    if (now > reservation.expiresAt || now >= slot.endTime) {
+    const expiresAt = Math.min(reservation.expiresAt, slot.endTime);
+    if (now >= expiresAt) {
       throw new AdapterError("RESERVATION_EXPIRED", "Native reservation window has expired");
     }
-    if (now > job.deadline) {
+    if (!Number.isSafeInteger(job.deadline) || now >= job.deadline) {
       throw new AdapterError("JOB_DEADLINE_PASSED", "job deadline has passed");
+    }
+    const startTime = job.startTime ?? slot.startTime;
+    if (!Number.isSafeInteger(startTime) || now < Math.max(startTime, slot.startTime)) {
+      throw new AdapterError("WORK_WINDOW_NOT_OPEN", "job or slot window has not opened");
     }
     if (reservation.providerId !== this.providerId || job.providerId !== this.providerId) {
       throw new AdapterError("PROVIDER_MISMATCH", "job or reservation belongs to another provider");
     }
-    if (reservation.providerId !== job.providerId || reservation.slotId !== job.slotId) {
+    if (reservation.jobId !== job.jobId || reservation.slotId !== job.slotId
+        || slot.providerId !== job.providerId || slot.slotId !== job.slotId) {
       throw new AdapterError("PROVIDER_MISMATCH", "job does not reference the reserved provider/slot");
     }
-    if (reservation.termsHash !== job.termsHash || slot.termsHash !== job.termsHash) {
+    if (reservation.termsHash !== job.termsHash || slot.termsHash !== (job.slotTermsHash ?? job.termsHash)) {
       throw new AdapterError("TERMS_MISMATCH", "terms hash differs from the Native reservation");
     }
     if (slot.serviceType !== job.serviceType) {
       throw new AdapterError("SERVICE_MISMATCH", "service type differs from the published slot");
     }
-    if (!Number.isInteger(job.requestedUnits) || job.requestedUnits <= 0) {
+    if (!Number.isSafeInteger(job.requestedUnits) || job.requestedUnits <= 0
+        || !Number.isSafeInteger(job.permittedUnits) || job.permittedUnits <= 0) {
       throw new AdapterError("INVALID_UNITS", "requested_units must be a positive integer");
     }
     const permitted = Math.min(job.permittedUnits, reservation.units);
@@ -94,12 +102,14 @@ export class ProviderAdapter {
     }
 
     const startedAt = now;
+    const deadline = Math.min(expiresAt, job.deadline);
     const outputHashes: string[] = [];
     let completedUnits = 0;
     let failedUnits = 0;
     const latencies: number[] = [];
 
     for (let index = 0; index < job.requestedUnits; index += 1) {
+      if (this.native.now() >= deadline) break;
       const response = await this.workload.execute({
         jobId: job.jobId,
         serviceType: job.serviceType,
@@ -108,7 +118,7 @@ export class ProviderAdapter {
       latencies.push(response.latencyMs);
       if (response.ok) {
         completedUnits += 1;
-        outputHashes.push(response.outputHash);
+        outputHashes.push(stableHash({ index, hash: response.outputHash }));
       } else {
         failedUnits += 1;
       }
@@ -123,6 +133,7 @@ export class ProviderAdapter {
       termsHash: job.termsHash,
       serviceType: job.serviceType,
       requestedUnits: job.requestedUnits,
+      attemptedUnits: latencies.length,
       completedUnits,
       failedUnits,
       avgLatencyMs:

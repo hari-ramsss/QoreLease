@@ -1,6 +1,92 @@
 import { createHash } from "node:crypto";
 import type { Job, NativeClient, Reservation, Slot } from "./types.ts";
 
+/** Public Cosmos REST smart queries against the configured Native registry. */
+export class CosmWasmNativeClient implements NativeClient {
+  private readonly contractUrl: string;
+  private readonly request: typeof fetch;
+
+  constructor(restUrl: string, registryAddress: string, request: typeof fetch = fetch) {
+    if (!/^qor1[0-9a-z]+$/.test(registryAddress)) throw new Error("invalid Native registry address");
+    this.contractUrl = new URL(`/cosmwasm/wasm/v1/contract/${registryAddress}/smart/`, restUrl).href;
+    this.request = request;
+  }
+
+  private async query(message: object): Promise<unknown> {
+    const encoded = encodeURIComponent(Buffer.from(JSON.stringify(message)).toString("base64"));
+    const response = await this.request(this.contractUrl + encoded, { signal: AbortSignal.timeout(10_000) });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Native registry query failed (HTTP ${response.status})`);
+    return record(await response.json()).data;
+  }
+
+  async queryReservation(jobId: string): Promise<Reservation | null> {
+    const data = await this.query({ reservation: { job_id: jobId } });
+    if (data === null) return null;
+    const row = record(data);
+    const status = text(row.status).toUpperCase();
+    if (status !== "ACTIVE" && status !== "FINALIZED" && status !== "RELEASED") {
+      throw new Error("invalid Native reservation status");
+    }
+    return {
+      jobId: text(row.job_id),
+      providerId: text(row.provider_id),
+      slotId: text(row.slot_id),
+      termsHash: text(row.terms_hash),
+      units: integer(row.units),
+      status,
+      expiresAt: integer(row.expires_at),
+    };
+  }
+
+  async querySlot(providerId: string, slotId: string): Promise<Slot | null> {
+    const data = await this.query({ slot: { provider_id: providerId, slot_id: slotId } });
+    if (data === null) return null;
+    const row = record(record(data).slot);
+    if (typeof row.active !== "boolean") throw new Error("invalid Native slot status");
+    return {
+      providerId: text(row.provider_id),
+      slotId: text(row.slot_id),
+      serviceType: text(row.service_type),
+      totalUnits: integer(row.total_units),
+      reservedUnits: integer(row.reserved_units),
+      consumedUnits: integer(row.consumed_units),
+      termsHash: text(row.terms_hash),
+      startTime: integer(row.start_time),
+      endTime: integer(row.end_time),
+      active: row.active,
+    };
+  }
+
+  async queryAvailableCapacity(providerId: string, slotId: string): Promise<number> {
+    return integer(await this.query({ available_capacity: { provider_id: providerId, slot_id: slotId } }));
+  }
+
+  now(): number {
+    return Math.floor(Date.now() / 1000);
+  }
+}
+
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("invalid Native registry response object");
+  }
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown): string {
+  if (typeof value !== "string" || value.length === 0) throw new Error("invalid Native registry string");
+  return value;
+}
+
+function integer(value: unknown): number {
+  const number = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 0) {
+    throw new Error("invalid or unsafe Native registry integer");
+  }
+  return number;
+}
+
 /**
  * Local in-memory stand-in for Native contract queries. It mirrors the query
  * surface of `qorelease-registry` (reservation / slot / available_capacity).
@@ -83,7 +169,7 @@ export function fixtureSlot(job: Job, overrides: Partial<Slot> = {}): Slot {
     totalUnits: 100,
     reservedUnits: job.permittedUnits,
     consumedUnits: 0,
-    termsHash: job.termsHash,
+    termsHash: job.slotTermsHash ?? job.termsHash,
     startTime: 1_700_000_000,
     endTime: job.deadline,
     active: true,
