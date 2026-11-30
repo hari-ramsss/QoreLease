@@ -26,6 +26,9 @@
 
 ## 0. Instructions for the coding agent — read first
 
+For a token-efficient repository walkthrough and a reusable agent handoff
+prompt, see [`docs/AGENT_READING_GUIDE.md`](docs/AGENT_READING_GUIDE.md).
+
 **Current state (25 November 2026): Phase 1 local implementation is already committed.**
 Do not redo the original Phase 0 deliverables. Read the implemented code and the
 current interface/test documents before making changes.
