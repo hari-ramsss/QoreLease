@@ -28,6 +28,8 @@ locked bond. `withdraw_bond` only decreases unlocked available bond.
 
 `ACTIVE -> FINALIZED` (one-time, delivered units consumed)
 `ACTIVE -> RELEASED` (escrow or deterministic expiry).
+If the reservation is already released, an authorized escrow retry can read
+the release response without changing the bond or capacity again.
 
 The persisted presence of a job id is the replay guard across all transitions.
 
@@ -47,7 +49,9 @@ never permits a second settle or refund.
 
 ## Evidence
 
-An authorized monitor may submit one canonical digest per job:
-`keccak256(jobId, termsHash, deliveredUnits, providerId, slotId)`. Reused digests
-and forged digests are rejected. This verifies report authenticity and binding,
-not truthfulness. Quorum and external signature verification remain future work.
+The escrow accepts one agreeing pair of signed delivery reports per job.
+Reports are bound to the EVM chain, escrow, job, and terms and are accepted
+only before the deadline. A reserved job can be cancelled by the buyer before
+service starts, or refunded by anyone after the deadline while still unsettled.
+See [the monitoring decision](decisions/ADR-0004-monitor-quorum.md) for quorum
+and service-level rules.

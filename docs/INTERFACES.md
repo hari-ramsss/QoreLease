@@ -25,16 +25,22 @@ Queries: `provider`, `slot`, `reservation`, `available_capacity`,
 
 ## EVM `QoreLeaseEscrow`
 
-Operations: `createRequest`, `acceptOffer`, `reserveCapacity`, `submitEvidence`,
-`settle`, `refund`, `getJobStatus`, plus admin configuration/monitor authorization.
+Operations include `createRequest`, `createRequestWithSla`, `acceptOffer`,
+`reserveCapacity`, `settleWithEvidence`, `submitEvidence`, `settle`, `refund`,
+and `getJobStatus`, plus admin configuration and monitor authorization.
 
 - Job id: `keccak256(abi.encode(escrow, buyer, salt, termsHash, slotTermsHash,
   providerId, slotId, units, pricePerUnit))`.
 - `acceptOffer` performs the fUSD transfer and Native reservation atomically;
   any Native/bridge failure reverts the transfer.
-- `settle` requires accepted evidence, calls Native `finalize`, validates the
-  response, then pays `deliveredUnits * pricePerUnit` fUSD to the provider and
-  refunds the remainder to the buyer.
+- `createRequestWithSla` locks a minimum success rate in basis points and a
+  maximum p95 latency in milliseconds. The original `createRequest` uses
+  permissive thresholds.
+- `settleWithEvidence` accepts two independently signed reports and settles in
+  one call. `submitEvidence` and `settle` support a two-step path. Both must
+  finish before the job deadline. The escrow validates Native's response,
+  pays `deliveredUnits * pricePerUnit` fUSD, and refunds the remainder. An SLA
+  breach sets the Native `accepted_breach` flag.
 - `refund` calls Native `release` for reserved jobs, then refunds the buyer.
 
 ## Bridge call shape

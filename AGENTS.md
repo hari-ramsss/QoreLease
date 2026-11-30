@@ -4,7 +4,7 @@
 
 QoreLease is a Cross-VM hackathon project for booking API or AI-inference capacity and settling payment against measured delivery. The first workload is document extraction or structured inference. The target is QoreChain’s Diana testnet (`qorechain-diana`, expected EVM chain ID `9800`). Confirm chain settings before live work.
 
-The README’s newer **Phase 1 local implementation** covers the core protocol design, Native registry, EVM escrow and bridge wrapper, and the mock-backed portion of the provider adapter. In the historical roadmap in README §14, that corresponds to Phases 1–3 and part of Phase 5. Phase 0 produced a reproducible staking probe and an unsigned Proposal A review bundle. Diana feasibility and deployment, signed monitor evidence, and the UI remain open in the recorded baseline. Check the latest code and evidence before updating these statuses.
+The README’s **Phase 1 local implementation** covers the core protocol design, Native registry, EVM escrow and bridge wrapper, and the first provider adapter. The Phase 5 implementation adds a Native REST client, fixed workload, and signed monitor settlement, verified locally. Phase 0 produced a reproducible staking probe and Proposal A, submitted on Diana as proposal #58. Diana feasibility, live Phase 5 verification, and the UI remain open. Check the latest code and evidence before updating these statuses.
 
 ## Where to work
 
@@ -12,7 +12,7 @@ The README’s newer **Phase 1 local implementation** covers the core protocol d
 | --- | --- |
 | `contracts/qorelease-registry/` | Rust/CosmWasm provider registration and staking eligibility, QOR service bonds, capacity slots, and reservations. |
 | `contracts/evm/` | Solidity buyer fUSD escrow, EVM-to-Native bridge calls, evidence submission, settlement, and refunds. |
-| `services/provider-adapter/` | TypeScript reservation checks, off-chain workload execution, and local delivery reports. The current Native client and monitor attestations are local fixtures. |
+| `services/provider-adapter/` | TypeScript reservation checks, Native REST client, fixed invoice workload, signed monitor reports and escrow calldata. The local demo uses in-memory reservation state. |
 | `contracts/staking-probe/`, `artifacts/contracts/`, `artifacts/proposals/` | Phase 0 feasibility source, verified build artifacts, and unsigned governance review bundle. Preserve these and their historical evidence when working on product code. |
 | `docs/uiux/` | Design handoff for buyer and provider flows. Competitive provider offers are the planned product language. A marketplace offer service and an on-chain auction are outside the current implementation. |
 
@@ -51,6 +51,6 @@ The [committed baseline](docs/TEST_PLAN.md) records 12 Rust, 13 Foundry, and 7 a
 
 - Keep Native authoritative for capacity, reservations, and service bonds, and EVM authoritative for fUSD escrow and settlement. Off-chain services may cache state and perform work. Delegated stake determines eligibility, while the separate QOR service bond is collateral for jobs.
 - Keep the staking query isolated and fail closed on errors. Use Native `info.sender` to authorize bridge calls. Validate bridge responses and shared job IDs and terms hashes before advancing reservation or settlement state.
-- The current EVM evidence path accepts a digest from an authorized monitor. Real report signatures, quorum, and the end-to-end service-breach decision are follow-up work. Product claims should reflect declared capacity and measured service metrics. Physical GPU ownership and inference-answer correctness are outside the MVP.
+- The EVM evidence path requires two authorized EIP-712 monitor signatures and derives the SLA breach flag. Diana bridge settlement and independent monitor operations require live verification. Product claims should reflect declared capacity and measured service metrics. Physical GPU ownership and inference-answer correctness are outside the MVP.
 - Before an authorized live deployment or integration test, refresh the chain ID, fUSD address and decimals, bridge configuration, allowlist and pin, circuit breakers, gas and governance parameters, and authorization windows. Do not request keys or seed phrases. Proposal submission and transaction broadcasting require explicit authorization in accordance with README §19.
 - Record actual Diana results under `docs/evidence/`, including the applicable contract addresses, code IDs, artifact checksums, proposal IDs, transaction hashes, and block heights. Close a gate only when its real-chain criteria are met. Update or add an ADR when changing a runtime boundary, trust assumption, state transition, or security property.

@@ -7,7 +7,7 @@ reservation capacity records; job/terms hashes; delivery evidence digests.
 
 ## Actors and trust boundaries
 
-Buyer, provider, provider adapter, independent monitors (local mock identities),
+Buyer, provider, provider adapter, independently operated authorized monitors,
 Native registry, EVM escrow, bridge, chain governance/admin.
 
 ## Mitigations implemented locally
@@ -19,7 +19,7 @@ Native registry, EVM escrow, bridge, chain governance/admin.
 | Forged Native acceptance | Strict 224-byte response decode; operation/version/job/terms/units checked; empty response rejected |
 | Caller spoofing via JSON | Native compares `info.sender` to configured escrow; no caller field is sent or trusted |
 | Double settlement / replay | EVM state machine + Native one-time finalization + persisted job ids |
-| Invalid evidence payout | Monitor authorization, canonical digest, delivered-units bound, one digest per job |
+| Invalid evidence payout | Two distinct authorized EIP-712 signers, matching counts and result hash, bounded delivery and observation window, one accepted quorum per job |
 | Fee-on-transfer token surprises | Escrow checks post-transfer balance delta; no fee-on-transfer support claimed |
 | Bond withdrawal with active jobs | `withdraw_bond` only lowers unlocked collateral; reservation locks first |
 | Staking query failure | Error propagated; no fallback to a backend boolean |
@@ -33,8 +33,9 @@ Native registry, EVM escrow, bridge, chain governance/admin.
 - Real bridge atomicity, settle/revert journaling, and response encoding (G0-D).
 - `BankMsg::Send` behaviour inside a bridge-invoked Native transaction (G0-B).
 - Governance upload, allowlist and code pin (G0-E).
-- Local monitor attestations are deterministic digests, not real signatures; no
-  quorum, stake, or challenge mechanism exists yet. Monitor collusion remains.
+- The demo uses two real test signatures in one process. Operators must run
+  monitors independently for Diana. Two colluding authorized monitors can
+  attest to false measurements. Staking or challenge mechanisms are deferred.
 - Provider-declared capacity cannot prove physical API/GPU inventory.
 - fUSD address, decimals and transfer behaviour on Diana are not verified.
 - Admin can change configuration; admin compromise mitigation and timelock are

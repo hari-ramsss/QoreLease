@@ -22,10 +22,10 @@ Buyer (EVM tx) ──> contracts/evm/QoreLeaseEscrow.sol
 
 Provider adapter (services/provider-adapter)
    queries reservation/slot BEFORE executing
-   ──> local OpenAI-compatible HTTP mock ──> execution report
-   ──> independent local monitor attestations (not real signatures)
+   ──> OpenAI-compatible invoice extraction endpoint ──> execution report
 
-Independent monitors (local) ──> delivery reports ──> EVM evidence validation
+Monitor identities ──> their own workload observations ──> signed delivery reports
+   ──> EVM quorum, SLA and settlement validation
 ```
 
 Runtime authority:
@@ -37,6 +37,10 @@ Runtime authority:
 | Cross-VM reservation acceptance | Strictly decoded Native response, never a caller-supplied flag |
 | Workload truth | Off-chain adapter + independent monitor reports; not on-chain proof |
 | Staking eligibility | Native `StakingQuery::AllDelegations` helper; mocked locally, unverified on Diana |
+
+The Phase 5 implementation has a Native REST client, while the local demo
+injects in-memory reservation data. Local monitor keys sign actual EIP-712
+reports. Independent live operations and the Diana bridge remain deployment work.
 
 The central invariant implemented and locally proven: a buyer fUSD commitment can
 only complete when the Native registry accepts the capacity commitment, and

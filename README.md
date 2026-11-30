@@ -52,6 +52,11 @@ current interface/test documents before making changes.
 9. Never invent deployed addresses, token addresses, RPC endpoints, precompile availability, governance approval, or successful test results. Record actual values and transaction hashes in deployment evidence.
 10. Any change to a runtime boundary, trust assumption, state transition, or security property needs a new/updated ADR. UI/UX design guidance is in `docs/uiux/`; it is not implemented frontend code and does not imply an auction mechanism exists.
 
+**Phase 5 local implementation:** The adapter can query a configured Native REST
+registry and run an invoice extraction workload. The escrow accepts two signed
+monitor reports for settlement. Diana deployment and independently operated
+monitor verification remain pending. See [the Phase 5 adapter guide](services/provider-adapter/README.md).
+
 **Next deliverable:** close the live gates in order (G0-A..E), then deploy and
 integrate. Do not generate another general feasibility report or resubmit
 Proposal A as a substitute for implementation work.
