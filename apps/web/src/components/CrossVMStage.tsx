@@ -27,14 +27,14 @@ const TRACE_STEPS: TraceStep[] = [
   {
     id: "brief",
     number: "01",
-    title: "Create & fund job on EVM",
-    subtitle: "Buyer locks fUSD in QoreLeaseEscrow against a hashed SLA brief.",
-    evmAction: "createAndFundJob(jobId, provider, slotId, 70, termsHash)",
-    evmState: "70 units · 23.80 fUSD escrowed",
-    nativeAction: "Idle · Slot capacity 100u available",
-    nativeState: "100u free · 420,000 uQOR bond ready",
-    bridgeNote: "Pending 0x0901 bridge dispatch",
-    status: "funded",
+    title: "Create a provider-authorized request",
+    subtitle: "Buyer terms must match the provider's EIP-712 offer before acceptance.",
+    evmAction: "createRequest(request, providerOffer, signature)",
+    evmState: "Created · no fUSD transferred yet",
+    nativeAction: "Provider registration and slot publication",
+    nativeState: "Native owner registers payout; slot terms and window are stored",
+    bridgeNote: "Provider fixtures shown here are not Diana registrations",
+    status: "created",
     capacityBooked: 0,
     capacityRejected: 0,
     escrowFusd: 23.8,
@@ -43,13 +43,13 @@ const TRACE_STEPS: TraceStep[] = [
   {
     id: "reserve",
     number: "02",
-    title: "Atomic cross-VM reservation",
-    subtitle: "0x0901 bridge executes CosmWasm ReserveCapacity inside the same tx.",
-    evmAction: "bridge.execute(registry, reserveMsg) -> 224-byte ack",
-    evmState: "Job state -> Reserved",
-    nativeAction: "ExecuteMsg::ReserveCapacity { units: 70, bond: 70,000 }",
-    nativeState: "70u reserved · 30u free · 70,000 uQOR locked",
-    bridgeNote: "0x0901 synchronous cross-VM commit",
+    title: "Fund and reserve capacity",
+    subtitle: "acceptOffer() transfers fUSD, then calls Native Reserve through 0x0901.",
+    evmAction: "acceptOffer(jobId) → transferFrom + synchronous bridge call",
+    evmState: "Reserved only after Native returns the matching job, terms, units, and payout",
+    nativeAction: "ExecuteMsg::Reserve { job_id, provider_id, slot_id, start_time, end_time, … }",
+    nativeState: "Exact slot window checked · capacity and QOR bond are locked",
+    bridgeNote: "Local contract expects a 256-byte v2 response; Diana precompile encoding remains unverified",
     status: "reserved",
     capacityBooked: 70,
     capacityRejected: 0,
@@ -60,12 +60,12 @@ const TRACE_STEPS: TraceStep[] = [
     id: "rollback",
     number: "03",
     title: "Overbooking atomically rejected",
-    subtitle: "A second buyer requests 50u when only 30u remain. Native rejects; EVM reverts.",
-    evmAction: "Second buyer tx REVERTS · 0.00 fUSD retained",
-    evmState: "First buyer 23.80 fUSD untouched",
-    nativeAction: "Err(InsufficientCapacity { available: 30, requested: 50 })",
-    nativeState: "30u still free · zero partial state",
-    bridgeNote: "Bridge error triggers full EVM state rollback",
+    subtitle: "A second buyer asks for 50 units with only 30 free. The Native mock rejects the reservation.",
+    evmAction: "acceptOffer(jobId) REVERTS · rejected buyer funds and allowance unchanged",
+    evmState: "The local Foundry suite checks the EVM-side rollback",
+    nativeAction: "Native Reserve → InsufficientCapacity",
+    nativeState: "First 70-unit reservation remains; rejected reservation is not stored",
+    bridgeNote: "Verified with local stateful bridge mocks; actual Diana atomicity is not verified",
     status: "rolled_back",
     capacityBooked: 70,
     capacityRejected: 50,
@@ -75,13 +75,13 @@ const TRACE_STEPS: TraceStep[] = [
   {
     id: "settle",
     number: "04",
-    title: "Dual-monitor EIP-712 settlement",
-    subtitle: "Two independent monitors sign delivered units and p95 latency.",
-    evmAction: "submitEvidenceAndSettle(report, sig1, sig2)",
-    evmState: "23.80 fUSD paid to provider · 0.00 refunded",
-    nativeAction: "ExecuteMsg::SettleReservation { sla_breached: false }",
-    nativeState: "70,000 uQOR bond released to provider",
-    bridgeNote: "0x0901 settlement sync complete",
+    title: "Settle evidence or resolve a default",
+    subtitle: "Two monitor signatures support settlement; the explicit timeout path refunds the buyer and applies the agreed bond penalty.",
+    evmAction: "settleWithEvidence(reports, signatures) · finalizeTimeout(jobId) · refund(jobId)",
+    evmState: "Provider payout and buyer remainder are derived from accepted delivery",
+    nativeAction: "Native Finalize · Native Release · Native TimeoutReservation",
+    nativeState: "Finalize pays/release bond; Release handles pre-execution cancellation; timeout penalizes default",
+    bridgeNote: "Normal path: Native Finalize. Pre-start cancel: Native Release. Timeout after endTime + 1 hour: Native TimeoutReservation. Diana rollback remains unverified.",
     status: "settled",
     capacityBooked: 70,
     capacityRejected: 0,
@@ -105,9 +105,7 @@ export function CrossVMStage() {
             One transaction spans EVM escrow and Native capacity.
           </h2>
           <p className="mt-3 text-base text-muted-foreground">
-            Step through the reference 100-unit scenario: book 70 units, reject
-            an overlapping 50-unit request with zero retained funds, and settle
-            on 2-of-2 signed evidence.
+            Protocol sequence and reference values. Local Rust tests, local EVM mocks, and live Diana reads are separate evidence; this stage itself is an explanation, not a transaction.
           </p>
         </div>
 
@@ -182,7 +180,7 @@ export function CrossVMStage() {
                     <div className="rounded-lg border border-border bg-background p-4">
                       <div className="flex items-center justify-between">
                         <span className="t-label text-muted-foreground">
-                          EVM Lane · Chain 9800
+                          EVM lane · Diana target 9800 (not connected here)
                         </span>
                         <span className="font-mono text-[13px] text-primary">
                           QoreLeaseEscrow

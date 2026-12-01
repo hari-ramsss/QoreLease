@@ -10,6 +10,7 @@ const CONTRACT_NAME: &str = "crates.io:qorelease-registry";
 const CONTRACT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const QOR_DENOM: &str = "uqor";
 const BPS: u128 = 10_000;
+const TIMEOUT_GRACE_SECONDS: u64 = 3_600;
 
 const CONFIG: Item<Config> = Item::new("config");
 const PROVIDERS: Map<&str, Provider> = Map::new("providers");
@@ -36,9 +37,13 @@ pub enum ExecuteMsg {
         provider_id: String,
         service_profile: String,
         endpoint_manifest_hash: String,
+        /// Explicit EVM payout key selected by the Native provider owner.
+        evm_payout_address: String,
     },
     DepositBond {},
-    WithdrawBond { amount: Uint128 },
+    WithdrawBond {
+        amount: Uint128,
+    },
     PublishSlot {
         slot_id: String,
         service_type: String,
@@ -51,6 +56,8 @@ pub enum ExecuteMsg {
         job_id: String,
         provider_id: String,
         slot_id: String,
+        start_time: u64,
+        end_time: u64,
         units: Uint128,
         terms_hash: String,
         slot_terms_hash: String,
@@ -61,7 +68,12 @@ pub enum ExecuteMsg {
         delivered_units: Uint128,
         accepted_breach: bool,
     },
-    Release { job_id: String },
+    TimeoutReservation {
+        job_id: String,
+    },
+    Release {
+        job_id: String,
+    },
     UpdateConfig {
         minimum_stake_uqor: Option<Uint128>,
         bond_per_unit_uqor: Option<Uint128>,
@@ -73,11 +85,23 @@ pub enum ExecuteMsg {
 
 #[cw_serde]
 pub enum QueryMsg {
-    Provider { provider_id: String },
-    Slot { provider_id: String, slot_id: String },
-    Reservation { job_id: String },
-    AvailableCapacity { provider_id: String, slot_id: String },
-    ProviderBond { provider_id: String },
+    Provider {
+        provider_id: String,
+    },
+    Slot {
+        provider_id: String,
+        slot_id: String,
+    },
+    Reservation {
+        job_id: String,
+    },
+    AvailableCapacity {
+        provider_id: String,
+        slot_id: String,
+    },
+    ProviderBond {
+        provider_id: String,
+    },
     Config {},
 }
 
@@ -95,6 +119,7 @@ pub struct Config {
 pub struct Provider {
     pub provider_id: String,
     pub owner: Addr,
+    pub evm_payout_address: String,
     pub service_profile: String,
     pub endpoint_manifest_hash: String,
     pub verified_stake_uqor: Uint128,
@@ -135,8 +160,11 @@ pub struct Reservation {
     pub units: Uint128,
     pub delivered_units: Uint128,
     pub locked_bond_uqor: Uint128,
+    /// Penalty rate accepted when this reservation was created.
+    pub penalty_bps: u16,
     pub created_at: u64,
     pub expires_at: u64,
+    pub timeout_at: u64,
     pub status: ReservationStatus,
 }
 
@@ -144,6 +172,7 @@ pub struct Reservation {
 pub enum ReservationStatus {
     Active,
     Finalized,
+    TimedOut,
     Released,
 }
 
@@ -168,6 +197,7 @@ struct WireResponse {
     reserved_units: Uint128,
     delivered_units: Uint128,
     available_units: Uint128,
+    provider_payout: [u8; 20],
 }
 
 #[derive(Error, Debug, PartialEq)]
@@ -192,6 +222,8 @@ pub enum ContractError {
     DuplicateJob,
     #[error("reservation is not active")]
     InvalidReservationState,
+    #[error("timeout cutoff has not been reached")]
+    TimeoutNotReached,
     #[error("slot is expired")]
     SlotExpired,
     #[error("wrong funds: deposit exactly one non-zero uqor coin")]
@@ -205,9 +237,13 @@ pub fn instantiate(
     _info: MessageInfo,
     msg: InstantiateMsg,
 ) -> Result<Response, ContractError> {
-    if msg.breach_penalty_bps > 10_000 {
+    if msg.bond_per_unit_uqor.is_zero()
+        || msg.breach_penalty_bps == 0
+        || msg.breach_penalty_bps > 10_000
+    {
         return Err(ContractError::InvalidInput(
-            "breach_penalty_bps must be <= 10000".into(),
+            "bond_per_unit_uqor and breach_penalty_bps must be non-zero; penalty must be <= 10000"
+                .into(),
         ));
     }
     let config = Config {
@@ -235,12 +271,14 @@ pub fn execute(
             provider_id,
             service_profile,
             endpoint_manifest_hash,
+            evm_payout_address,
         } => register_provider(
             deps,
             info,
             provider_id,
             service_profile,
             endpoint_manifest_hash,
+            evm_payout_address,
         ),
         ExecuteMsg::DepositBond {} => deposit_bond(deps, info),
         ExecuteMsg::WithdrawBond { amount } => withdraw_bond(deps, info, amount),
@@ -266,6 +304,8 @@ pub fn execute(
             job_id,
             provider_id,
             slot_id,
+            start_time,
+            end_time,
             units,
             terms_hash,
             slot_terms_hash,
@@ -276,6 +316,8 @@ pub fn execute(
             job_id,
             provider_id,
             slot_id,
+            start_time,
+            end_time,
             units,
             terms_hash,
             slot_terms_hash,
@@ -293,6 +335,7 @@ pub fn execute(
             delivered_units,
             accepted_breach,
         ),
+        ExecuteMsg::TimeoutReservation { job_id } => timeout_reservation(deps, env, info, job_id),
         ExecuteMsg::Release { job_id } => release(deps, env, info, job_id),
         ExecuteMsg::UpdateConfig {
             minimum_stake_uqor,
@@ -318,9 +361,11 @@ fn register_provider(
     provider_id: String,
     service_profile: String,
     endpoint_manifest_hash: String,
+    evm_payout_address: String,
 ) -> Result<Response, ContractError> {
     validate_identifier(&provider_id, "provider_id")?;
     validate_hash(&endpoint_manifest_hash, "endpoint_manifest_hash")?;
+    validate_evm_address(&evm_payout_address)?;
     if service_profile.trim().is_empty() || service_profile.len() > 512 {
         return Err(ContractError::InvalidInput(
             "service_profile must contain 1..=512 bytes".into(),
@@ -341,6 +386,7 @@ fn register_provider(
     let provider = Provider {
         provider_id: provider_id.clone(),
         owner: info.sender.clone(),
+        evm_payout_address: evm_payout_address.clone(),
         service_profile,
         endpoint_manifest_hash,
         verified_stake_uqor: stake,
@@ -351,6 +397,7 @@ fn register_provider(
     Ok(Response::new()
         .add_attribute("action", "register_provider")
         .add_attribute("provider_id", provider_id)
+        .add_attribute("evm_payout_address", evm_payout_address)
         .add_attribute("verified_stake_uqor", stake))
 }
 
@@ -482,6 +529,8 @@ fn reserve(
     job_id: String,
     provider_id: String,
     slot_id: String,
+    start_time: u64,
+    end_time: u64,
     units: Uint128,
     terms_hash: String,
     slot_terms_hash: String,
@@ -524,6 +573,11 @@ fn reserve(
     if !slot.active || env.block.time.seconds() >= slot.end_time {
         return Err(ContractError::SlotExpired);
     }
+    if slot.start_time != start_time || slot.end_time != end_time {
+        return Err(ContractError::InvalidInput(
+            "job window must match the published Native slot".into(),
+        ));
+    }
     if slot.terms_hash != slot_terms_hash {
         return Err(ContractError::InvalidInput(
             "slot_terms_hash does not match published slot".into(),
@@ -555,6 +609,12 @@ fn reserve(
         .map_err(StdError::overflow)?;
     save_bond(deps.storage, &bond)?;
     SLOTS.save(deps.storage, (&provider_id, &slot_id), &slot)?;
+    let timeout_at = slot
+        .end_time
+        .checked_add(TIMEOUT_GRACE_SECONDS)
+        .ok_or_else(|| {
+            ContractError::InvalidInput("slot end plus timeout grace exceeds u64".into())
+        })?;
     let reservation = Reservation {
         job_id: job_id.clone(),
         provider_id: provider_id.clone(),
@@ -563,14 +623,15 @@ fn reserve(
         units,
         delivered_units: Uint128::zero(),
         locked_bond_uqor: locked,
+        penalty_bps: config.breach_penalty_bps,
         created_at: env.block.time.seconds(),
         expires_at: slot.end_time,
+        timeout_at,
         status: ReservationStatus::Active,
     };
     RESERVATIONS.save(deps.storage, &job_id, &reservation)?;
-    let remaining = available
-        .checked_sub(units)
-        .map_err(StdError::overflow)?;
+    let remaining = available.checked_sub(units).map_err(StdError::overflow)?;
+    let provider = PROVIDERS.load(deps.storage, &provider_id)?;
     Ok(wire_response(
         1,
         &job_id,
@@ -578,6 +639,7 @@ fn reserve(
         units,
         Uint128::zero(),
         remaining,
+        &provider.evm_payout_address,
     )
     .add_attribute("action", "reserve")
     .add_attribute("provider_id", provider_id)
@@ -591,6 +653,26 @@ fn finalize(
     terms_hash: String,
     delivered_units: Uint128,
     accepted_breach: bool,
+) -> Result<Response, ContractError> {
+    finalize_inner(
+        deps,
+        info,
+        job_id,
+        terms_hash,
+        delivered_units,
+        accepted_breach,
+        false,
+    )
+}
+
+fn finalize_inner(
+    deps: DepsMut,
+    info: MessageInfo,
+    job_id: String,
+    terms_hash: String,
+    delivered_units: Uint128,
+    accepted_breach: bool,
+    timed_out: bool,
 ) -> Result<Response, ContractError> {
     let config = CONFIG.load(deps.storage)?;
     if info.sender != config.authorized_escrow {
@@ -620,7 +702,7 @@ fn finalize(
     let penalty = if accepted_breach {
         reservation
             .locked_bond_uqor
-            .checked_mul(Uint128::from(config.breach_penalty_bps as u128))
+            .checked_mul(Uint128::from(reservation.penalty_bps as u128))
             .map_err(StdError::overflow)?
             .checked_div(Uint128::from(BPS))
             .map_err(StdError::divide_by_zero)?
@@ -652,7 +734,11 @@ fn finalize(
         .checked_add(delivered_units)
         .map_err(StdError::overflow)?;
     reservation.delivered_units = delivered_units;
-    reservation.status = ReservationStatus::Finalized;
+    reservation.status = if timed_out {
+        ReservationStatus::TimedOut
+    } else {
+        ReservationStatus::Finalized
+    };
     let remaining = available_units(&slot)?;
     SLOTS.save(
         deps.storage,
@@ -662,14 +748,15 @@ fn finalize(
     save_bond(deps.storage, &bond)?;
     RESERVATIONS.save(deps.storage, &job_id, &reservation)?;
     let mut response = wire_response(
-        2,
+        if timed_out { 4 } else { 2 },
         &job_id,
         &terms_hash,
         reservation.units,
         delivered_units,
         remaining,
+        "0x0000000000000000000000000000000000000000",
     )
-    .add_attribute("action", "finalize")
+    .add_attribute("action", if timed_out { "timeout" } else { "finalize" })
     .add_attribute("penalty_uqor", penalty)
     .add_attribute("returned_bond_uqor", returned);
     if !penalty.is_zero() {
@@ -681,9 +768,39 @@ fn finalize(
     Ok(response)
 }
 
-fn release(
+fn timeout_reservation(
     deps: DepsMut,
     env: Env,
+    info: MessageInfo,
+    job_id: String,
+) -> Result<Response, ContractError> {
+    let config = CONFIG.load(deps.storage)?;
+    if info.sender != config.authorized_escrow {
+        return Err(ContractError::Unauthorized);
+    }
+    let reservation = RESERVATIONS
+        .may_load(deps.storage, &job_id)?
+        .ok_or_else(|| StdError::not_found("reservation"))?;
+    if reservation.status != ReservationStatus::Active {
+        return Err(ContractError::InvalidReservationState);
+    }
+    if env.block.time.seconds() < reservation.timeout_at {
+        return Err(ContractError::TimeoutNotReached);
+    }
+    finalize_inner(
+        deps,
+        info,
+        job_id,
+        reservation.terms_hash,
+        Uint128::zero(),
+        true,
+        true,
+    )
+}
+
+fn release(
+    deps: DepsMut,
+    _env: Env,
     info: MessageInfo,
     job_id: String,
 ) -> Result<Response, ContractError> {
@@ -691,7 +808,8 @@ fn release(
     let mut reservation = RESERVATIONS
         .may_load(deps.storage, &job_id)?
         .ok_or_else(|| StdError::not_found("reservation"))?;
-    if reservation.status == ReservationStatus::Released && info.sender == config.authorized_escrow {
+    if reservation.status == ReservationStatus::Released && info.sender == config.authorized_escrow
+    {
         let slot = SLOTS.load(
             deps.storage,
             (&reservation.provider_id, &reservation.slot_id),
@@ -703,14 +821,14 @@ fn release(
             reservation.units,
             Uint128::zero(),
             available_units(&slot)?,
+            "0x0000000000000000000000000000000000000000",
         )
         .add_attribute("action", "release_already_complete"));
     }
     if reservation.status != ReservationStatus::Active {
         return Err(ContractError::InvalidReservationState);
     }
-    if info.sender != config.authorized_escrow && env.block.time.seconds() < reservation.expires_at
-    {
+    if info.sender != config.authorized_escrow {
         return Err(ContractError::Unauthorized);
     }
     let mut slot = SLOTS.load(
@@ -746,6 +864,7 @@ fn release(
         reservation.units,
         Uint128::zero(),
         remaining,
+        "0x0000000000000000000000000000000000000000",
     )
     .add_attribute("action", "release"))
 }
@@ -764,9 +883,9 @@ fn update_config(
         return Err(ContractError::Unauthorized);
     }
     if let Some(value) = breach_penalty_bps {
-        if value > 10_000 {
+        if value == 0 || value > 10_000 {
             return Err(ContractError::InvalidInput(
-                "breach_penalty_bps must be <= 10000".into(),
+                "breach_penalty_bps must be in 1..=10000".into(),
             ));
         }
         config.breach_penalty_bps = value;
@@ -775,6 +894,11 @@ fn update_config(
         config.minimum_stake_uqor = value;
     }
     if let Some(value) = bond_per_unit_uqor {
+        if value.is_zero() {
+            return Err(ContractError::InvalidInput(
+                "bond_per_unit_uqor must be non-zero".into(),
+            ));
+        }
         config.bond_per_unit_uqor = value;
     }
     if let Some(value) = authorized_escrow {
@@ -948,24 +1072,28 @@ fn wire_response(
     reserved_units: Uint128,
     delivered_units: Uint128,
     available_units: Uint128,
+    provider_payout: &str,
 ) -> Response {
+    let payout = decode_evm_address(provider_payout)
+        .expect("provider payout addresses are validated at registration");
     let wire = WireResponse {
-        version: 1,
+        version: 2,
         operation,
         job_id: job_id.to_string(),
         terms_hash: terms_hash.to_string(),
         reserved_units,
         delivered_units,
         available_units,
+        provider_payout: payout,
     };
     Response::new().set_data(encode_wire_response(&wire))
 }
 
-/// Proposed v1 bridge return payload: seven 32-byte ABI words, no dynamic offsets.
+/// Proposed v2 bridge return payload: eight 32-byte ABI words, no dynamic offsets.
 /// Its shape is deliberate and locally tested, but the Diana precompile's handling
 /// of CosmWasm Response.data has NOT been verified.
 fn encode_wire_response(wire: &WireResponse) -> Binary {
-    let mut output = Vec::with_capacity(7 * 32);
+    let mut output = Vec::with_capacity(8 * 32);
     push_u128_word(&mut output, wire.version as u128);
     push_u128_word(&mut output, wire.operation as u128);
     push_bytes32_word(&mut output, &wire.job_id);
@@ -973,7 +1101,42 @@ fn encode_wire_response(wire: &WireResponse) -> Binary {
     push_u128_word(&mut output, wire.reserved_units.u128());
     push_u128_word(&mut output, wire.delivered_units.u128());
     push_u128_word(&mut output, wire.available_units.u128());
+    output.extend_from_slice(&[0; 12]);
+    output.extend_from_slice(&wire.provider_payout);
     Binary::from(output)
+}
+
+fn validate_evm_address(value: &str) -> Result<(), ContractError> {
+    if decode_evm_address(value).is_none() || value == "0x0000000000000000000000000000000000000000"
+    {
+        return Err(ContractError::InvalidInput(
+            "evm_payout_address must be a non-zero 20-byte 0x-prefixed hex address".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn decode_evm_address(value: &str) -> Option<[u8; 20]> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 42 || &bytes[..2] != b"0x" {
+        return None;
+    }
+    let mut address = [0u8; 20];
+    for (index, pair) in bytes[2..].chunks_exact(2).enumerate() {
+        let hi = decode_hex_digit(pair[0])?;
+        let lo = decode_hex_digit(pair[1])?;
+        address[index] = (hi << 4) | lo;
+    }
+    Some(address)
+}
+
+fn decode_hex_digit(value: u8) -> Option<u8> {
+    match value {
+        b'0'..=b'9' => Some(value - b'0'),
+        b'a'..=b'f' => Some(value - b'a' + 10),
+        b'A'..=b'F' => Some(value - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn push_u128_word(output: &mut Vec<u8>, value: u128) {
@@ -1002,7 +1165,7 @@ fn hex_digit(value: u8) -> u8 {
 mod tests {
     use super::*;
     use cosmwasm_std::{
-        coin,
+        coin, from_json,
         testing::{mock_dependencies, mock_env, mock_info},
         FullDelegation, Querier, QuerierResult, SystemError, SystemResult, Uint128,
     };
@@ -1012,14 +1175,99 @@ mod tests {
     const PROVIDER: &str = "provider-a";
     const PROVIDER_ID: &str = "provider-a";
     const SLOT_ID: &str = "slot-1";
-    const JOB_A: &str =
-        "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const JOB_B: &str =
-        "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    const HASH: &str =
-        "0x1111111111111111111111111111111111111111111111111111111111111111";
+    const JOB_A: &str = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const JOB_B: &str = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const HASH: &str = "0x1111111111111111111111111111111111111111111111111111111111111111";
     const ENDPOINT_HASH: &str =
         "0x2222222222222222222222222222222222222222222222222222222222222222";
+    const SLOT_START: u64 = 1_700_000_000;
+    const SLOT_END: u64 = 1_800_000_000;
+
+    #[test]
+    fn reserve_times_use_json_numbers_for_native_u64_fields() {
+        let message = ExecuteMsg::Reserve {
+            job_id: JOB_A.into(),
+            provider_id: PROVIDER_ID.into(),
+            slot_id: SLOT_ID.into(),
+            start_time: SLOT_START,
+            end_time: SLOT_END,
+            units: Uint128::new(70),
+            terms_hash: HASH.into(),
+            slot_terms_hash: HASH.into(),
+        };
+        let serialized = to_json_binary(&message).unwrap();
+        let serialized_text = String::from_utf8(serialized.to_vec()).unwrap();
+        assert!(serialized_text.contains("\"start_time\":1700000000"));
+        assert!(serialized_text.contains("\"end_time\":1800000000"));
+
+        let quoted_times = serialized_text
+            .replace("\"start_time\":1700000000", "\"start_time\":\"1700000000\"")
+            .replace("\"end_time\":1800000000", "\"end_time\":\"1800000000\"");
+        assert!(from_json::<ExecuteMsg>(quoted_times).is_err());
+    }
+
+    #[test]
+    fn zero_bond_or_penalty_cannot_be_configured() {
+        let mut zero_penalty = mock_dependencies();
+        let error = instantiate(
+            zero_penalty.as_mut(),
+            mock_env(),
+            mock_info(ADMIN, &[]),
+            InstantiateMsg {
+                admin: ADMIN.into(),
+                authorized_escrow: ESCROW.into(),
+                penalty_recipient: "treasury".into(),
+                minimum_stake_uqor: Uint128::new(100),
+                bond_per_unit_uqor: Uint128::new(2),
+                breach_penalty_bps: 0,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(error, ContractError::InvalidInput(_)));
+
+        let mut zero_bond = mock_dependencies();
+        let error = instantiate(
+            zero_bond.as_mut(),
+            mock_env(),
+            mock_info(ADMIN, &[]),
+            InstantiateMsg {
+                admin: ADMIN.into(),
+                authorized_escrow: ESCROW.into(),
+                penalty_recipient: "treasury".into(),
+                minimum_stake_uqor: Uint128::new(100),
+                bond_per_unit_uqor: Uint128::zero(),
+                breach_penalty_bps: 1_000,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(error, ContractError::InvalidInput(_)));
+
+        let mut deps = setup();
+        assert!(matches!(
+            update_config(
+                deps.as_mut(),
+                mock_info(ADMIN, &[]),
+                None,
+                Some(Uint128::zero()),
+                None,
+                None,
+                None,
+            ),
+            Err(ContractError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            update_config(
+                deps.as_mut(),
+                mock_info(ADMIN, &[]),
+                None,
+                None,
+                Some(0),
+                None,
+                None,
+            ),
+            Err(ContractError::InvalidInput(_))
+        ));
+    }
 
     struct FailingStakingQuerier;
 
@@ -1085,6 +1333,7 @@ mod tests {
             PROVIDER_ID.into(),
             "document-extraction".into(),
             ENDPOINT_HASH.into(),
+            "0x0000000000000000000000000000000000000c1c".into(),
         )
         .unwrap();
     }
@@ -1100,19 +1349,14 @@ mod tests {
             mock_info(PROVIDER, &[]),
             SLOT_ID.into(),
             "inference-api".into(),
-            1_700_000_000,
-            1_800_000_000,
+            SLOT_START,
+            SLOT_END,
             Uint128::new(capacity),
             HASH.into(),
         )
     }
 
-    fn reserve(
-        deps: DepsMut,
-        env: Env,
-        job: &str,
-        units: u128,
-    ) -> Result<Response, ContractError> {
+    fn reserve(deps: DepsMut, env: Env, job: &str, units: u128) -> Result<Response, ContractError> {
         reserve_with(deps, env, job, units, HASH, HASH)
     }
 
@@ -1132,13 +1376,18 @@ mod tests {
             job.into(),
             PROVIDER_ID.into(),
             SLOT_ID.into(),
+            SLOT_START,
+            SLOT_END,
             Uint128::new(units),
             job_terms_hash.into(),
             slot_terms_hash.into(),
         )
     }
 
-    fn setup_slot(capacity: u128, bond: u128) -> cosmwasm_std::OwnedDeps<
+    fn setup_slot(
+        capacity: u128,
+        bond: u128,
+    ) -> cosmwasm_std::OwnedDeps<
         cosmwasm_std::MemoryStorage,
         cosmwasm_std::testing::MockApi,
         cosmwasm_std::testing::MockQuerier,
@@ -1158,6 +1407,10 @@ mod tests {
         register(deps.as_mut());
         let provider = PROVIDERS.load(&deps.storage, PROVIDER_ID).unwrap();
         assert_eq!(provider.owner, Addr::unchecked(PROVIDER));
+        assert_eq!(
+            provider.evm_payout_address,
+            "0x0000000000000000000000000000000000000c1c"
+        );
         assert_eq!(provider.verified_stake_uqor, Uint128::new(100));
 
         let mut low = setup();
@@ -1168,9 +1421,22 @@ mod tests {
             PROVIDER_ID.into(),
             "profile".into(),
             ENDPOINT_HASH.into(),
+            "0x0000000000000000000000000000000000000c1c".into(),
         )
         .unwrap_err();
         assert_eq!(err, ContractError::ProviderIneligible);
+
+        let mut malformed = setup();
+        let err = register_provider(
+            malformed.as_mut(),
+            mock_info(PROVIDER, &[]),
+            PROVIDER_ID.into(),
+            "profile".into(),
+            ENDPOINT_HASH.into(),
+            "not-an-evm-address".into(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, ContractError::InvalidInput(_)));
     }
 
     #[test]
@@ -1217,14 +1483,13 @@ mod tests {
         register(deps.as_mut());
         deposit(deps.as_mut(), 1_000);
         assert_eq!(
-            load_bond(&deps.storage, PROVIDER_ID).unwrap().available_uqor,
+            load_bond(&deps.storage, PROVIDER_ID)
+                .unwrap()
+                .available_uqor,
             Uint128::new(1_000)
         );
-        let wrong = deposit_bond(
-            deps.as_mut(),
-            mock_info(PROVIDER, &[coin(1_000, "fUSD")]),
-        )
-        .unwrap_err();
+        let wrong =
+            deposit_bond(deps.as_mut(), mock_info(PROVIDER, &[coin(1_000, "fUSD")])).unwrap_err();
         assert_eq!(wrong, ContractError::InvalidFunds);
         let multiple = deposit_bond(
             deps.as_mut(),
@@ -1301,6 +1566,8 @@ mod tests {
             "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".into(),
             PROVIDER_ID.into(),
             SLOT_ID.into(),
+            SLOT_START,
+            SLOT_END,
             Uint128::new(1),
             HASH.into(),
             HASH.into(),
@@ -1310,7 +1577,29 @@ mod tests {
     }
 
     #[test]
-    fn expired_slots_cannot_be_reserved_and_only_expired_reservations_are_permissionlessly_released() {
+    fn reservation_window_must_match_native_slot_window() {
+        let mut deps = setup_slot(10, 100);
+        let mut env = mock_env();
+        env.block.time = cosmwasm_std::Timestamp::from_seconds(1_750_000_000);
+        let error = super::reserve(
+            deps.as_mut(),
+            env,
+            mock_info(ESCROW, &[]),
+            JOB_A.into(),
+            PROVIDER_ID.into(),
+            SLOT_ID.into(),
+            SLOT_START,
+            SLOT_END + 1,
+            Uint128::new(1),
+            HASH.into(),
+            HASH.into(),
+        )
+        .unwrap_err();
+        assert!(matches!(error, ContractError::InvalidInput(_)));
+    }
+
+    #[test]
+    fn expired_slots_cannot_be_reserved_or_permissionlessly_released() {
         let mut deps = setup_slot(10, 100);
         let mut before_expiry = mock_env();
         before_expiry.block.time = cosmwasm_std::Timestamp::from_seconds(1_750_000_000);
@@ -1330,14 +1619,14 @@ mod tests {
             reserve(deps.as_mut(), after_expiry.clone(), JOB_B, 1).unwrap_err(),
             ContractError::SlotExpired
         );
-        let initial = release(
+        let unauthorized_expiry_release = release(
             deps.as_mut(),
             after_expiry.clone(),
             mock_info("anyone", &[]),
             JOB_A.into(),
         )
-        .unwrap();
-        let bond = load_bond(&deps.storage, PROVIDER_ID).unwrap();
+        .unwrap_err();
+        assert_eq!(unauthorized_expiry_release, ContractError::Unauthorized);
         let retry = release(
             deps.as_mut(),
             after_expiry,
@@ -1345,8 +1634,10 @@ mod tests {
             JOB_A.into(),
         )
         .unwrap();
-        assert_eq!(initial.data, retry.data);
-        assert_eq!(load_bond(&deps.storage, PROVIDER_ID).unwrap(), bond);
+        assert!(retry.data.is_some());
+        let bond = load_bond(&deps.storage, PROVIDER_ID).unwrap();
+        assert_eq!(bond.available_uqor, Uint128::new(100));
+        assert_eq!(bond.locked_uqor, Uint128::zero());
     }
 
     #[test]
@@ -1395,18 +1686,81 @@ mod tests {
     }
 
     #[test]
-    fn wire_response_has_strict_seven_word_layout() {
+    fn timeout_requires_authorized_escrow_after_grace_and_penalizes_once() {
+        let mut deps = setup_slot(10, 100);
+        let mut env = mock_env();
+        env.block.time = cosmwasm_std::Timestamp::from_seconds(1_750_000_000);
+        reserve(deps.as_mut(), env.clone(), JOB_A, 10).unwrap();
+        update_config(
+            deps.as_mut(),
+            mock_info(ADMIN, &[]),
+            None,
+            None,
+            Some(1),
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(
+            timeout_reservation(
+                deps.as_mut(),
+                env.clone(),
+                mock_info("stranger", &[]),
+                JOB_A.into()
+            )
+            .unwrap_err(),
+            ContractError::Unauthorized
+        );
+        env.block.time = cosmwasm_std::Timestamp::from_seconds(1_800_003_599);
+        assert_eq!(
+            timeout_reservation(
+                deps.as_mut(),
+                env.clone(),
+                mock_info(ESCROW, &[]),
+                JOB_A.into()
+            )
+            .unwrap_err(),
+            ContractError::TimeoutNotReached
+        );
+        env.block.time = cosmwasm_std::Timestamp::from_seconds(1_800_003_600);
+        let response =
+            timeout_reservation(deps.as_mut(), env, mock_info(ESCROW, &[]), JOB_A.into()).unwrap();
+        assert_eq!(response.messages.len(), 1);
+        let bond = load_bond(&deps.storage, PROVIDER_ID).unwrap();
+        assert_eq!(bond.available_uqor, Uint128::new(98));
+        assert_eq!(bond.locked_uqor, Uint128::zero());
+        assert_eq!(bond.penalties_paid_uqor, Uint128::new(2));
+        assert!(matches!(
+            RESERVATIONS.load(&deps.storage, JOB_A).unwrap().status,
+            ReservationStatus::TimedOut
+        ));
+        assert_eq!(
+            timeout_reservation(
+                deps.as_mut(),
+                mock_env(),
+                mock_info(ESCROW, &[]),
+                JOB_A.into()
+            )
+            .unwrap_err(),
+            ContractError::InvalidReservationState
+        );
+    }
+
+    #[test]
+    fn wire_response_has_strict_eight_word_v2_layout() {
         let data = encode_wire_response(&WireResponse {
-            version: 1,
+            version: 2,
             operation: 1,
             job_id: JOB_A.into(),
             terms_hash: HASH.into(),
             reserved_units: Uint128::new(70),
             delivered_units: Uint128::zero(),
             available_units: Uint128::new(30),
+            provider_payout: [0x0c; 20],
         });
-        assert_eq!(data.len(), 224);
-        assert_eq!(&data[0..32], &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(data.len(), 256);
+        assert_eq!(data[31], 2);
         assert_eq!(&data[64..96], &[0xaa; 32]);
     }
 

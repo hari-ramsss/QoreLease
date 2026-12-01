@@ -8,7 +8,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { INITIAL_OFFERS } from "@/data/fixtures";
-import type { ProviderOffer, SimJob, WorkspaceTab } from "@/types/qorelease";
+import type { LocalEvmDemoResult, ProviderOffer, SimJob, WorkspaceTab } from "@/types/qorelease";
 import { HeroSprint } from "@/components/HeroSprint";
 import { CrossVMStage } from "@/components/CrossVMStage";
 import {
@@ -72,6 +72,9 @@ export function App() {
     INITIAL_OFFERS[0].id
   );
   const [jobs, setJobs] = useState<SimJob[]>([]);
+  const [localEvmDemo, setLocalEvmDemo] = useState<LocalEvmDemoResult | null>(null);
+  const [localEvmDemoError, setLocalEvmDemoError] = useState<string | null>(null);
+  const [localEvmDemoRunning, setLocalEvmDemoRunning] = useState(false);
 
   const handleSelectOfferFromHero = (offer: ProviderOffer) => {
     setSelectedOfferId(offer.id);
@@ -115,6 +118,7 @@ export function App() {
     );
 
     const newJob: SimJob = {
+      executionMode: "local-ui-simulation",
       jobId,
       buyer: "Buyer Workspace (Local Sim)",
       providerId: offer.providerId,
@@ -189,6 +193,27 @@ export function App() {
     setOffers(INITIAL_OFFERS);
     setSelectedOfferId(INITIAL_OFFERS[0].id);
     setJobs([]);
+    setLocalEvmDemo(null);
+    setLocalEvmDemoError(null);
+    setLocalEvmDemo(null);
+    setLocalEvmDemoError(null);
+  };
+
+  const handleRunLocalEvmDemo = async () => {
+    setLocalEvmDemoRunning(true);
+    setLocalEvmDemoError(null);
+    try {
+      const response = await fetch("/api/demo", { method: "POST" });
+      const result = await response.json() as LocalEvmDemoResult | { error?: string };
+      if (!response.ok || !("source" in result)) {
+        throw new Error("error" in result ? result.error ?? "Local EVM demo failed." : "Invalid local demo response.");
+      }
+      setLocalEvmDemo(result);
+    } catch (error) {
+      setLocalEvmDemoError(error instanceof Error ? error.message : "Local EVM demo failed.");
+    } finally {
+      setLocalEvmDemoRunning(false);
+    }
   };
 
   return (
@@ -328,6 +353,10 @@ export function App() {
                     onReserveJob={handleReserveJob}
                     onAdvanceJob={handleAdvanceJob}
                     onResetDemo={handleResetDemo}
+                    localEvmDemo={localEvmDemo}
+                    localEvmDemoError={localEvmDemoError}
+                    localEvmDemoRunning={localEvmDemoRunning}
+                    onRunLocalEvmDemo={handleRunLocalEvmDemo}
                   />
                 )}
 
@@ -339,7 +368,7 @@ export function App() {
                   />
                 )}
 
-                {tab === "monitors" && <MonitorWorkspace jobs={jobs} />}
+                {tab === "monitors" && <MonitorWorkspace jobs={jobs} localEvmDemo={localEvmDemo} />}
 
                 {tab === "diana" && <DianaNetworkPanel />}
               </motion.div>
@@ -352,7 +381,7 @@ export function App() {
                 QoreLease · Cross-VM Capacity Reservation &amp; Verified Settlement
               </span>
               <span className="font-mono">
-                Local simulation + live Diana read · Gates G0-A..G0-E open
+                UI simulation · local EVM mock · live Diana reads · no verified product transaction
               </span>
             </div>
           </footer>

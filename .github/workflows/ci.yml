@@ -1,0 +1,71 @@
+name: QoreLease CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  native-registry:
+    name: Native CosmWasm Registry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: contracts/qorelease-registry
+      - name: Run Native unit and integration tests
+        run: cargo test --locked --manifest-path contracts/qorelease-registry/Cargo.toml
+
+  evm-escrow:
+    name: EVM Escrow (Foundry)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: nightly
+      - name: Run Foundry test suite
+        working-directory: contracts/evm
+        run: forge test -vv
+
+  provider-adapter:
+    name: Provider Adapter & E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: services/provider-adapter/package-lock.json
+      - name: Install adapter dependencies
+        run: npm ci --prefix services/provider-adapter
+      - name: Run adapter unit and telemetry tests
+        run: npm test --prefix services/provider-adapter
+      - name: Run local invoice extraction and dual-monitor E2E
+        run: npm run e2e --prefix services/provider-adapter
+
+  frontend:
+    name: Web UI & Smoke Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install web dependencies
+        run: npm ci --prefix apps/web
+      - name: Build production bundle
+        run: npm run build --prefix apps/web
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Run browser smoke tests
+        run: npm run test:smoke --prefix apps/web

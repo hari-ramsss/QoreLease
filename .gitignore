@@ -19,6 +19,10 @@ contracts/evm/out/
 contracts/evm/cache/
 contracts/evm/lib/forge-std/
 node_modules/
+apps/web/.playwright/
+apps/web/test-results/
+apps/web/playwright-report/
+*.tsbuildinfo
 
 # QoreChain CLI downloads and extracted files in the repository root
 /latest.json
@@ -30,3 +34,9 @@ node_modules/
 /pqc/
 *.dilithium
 *.dilithium:Zone.Identifier
+
+# Local environment files (never commit wallet keys or secrets)
+.env
+.env.local
+.env.diana
+.env.*.local

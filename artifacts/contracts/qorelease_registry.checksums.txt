@@ -1,1 +1,1 @@
-09a24d87051b600e135437b3c1b683777d10abe316d7cc5aed3c2fc2a8bf84a3  qorelease_registry.wasm
+d51f1659939935a595b22fe06bc58d86af5c278ec99062bdf8114561fb0b9fe8  qorelease_registry.wasm

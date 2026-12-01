@@ -9,6 +9,7 @@ import {
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
 import { runInvoiceDemo } from "./demo-workload.ts";
 import { encodeSettlement } from "./monitor.ts";
+import { PROVIDER_OFFER_TYPES, type ProviderOfferAuthorization } from "./provider-offer.ts";
 import { InMemoryNativeClient, fixtureJob, fixtureReservation, fixtureSlot } from "./nativeClient.ts";
 
 const exec = promisify(execFile);
@@ -17,6 +18,12 @@ const nativeRoot = fileURLToPath(new URL("../../../contracts/qorelease-registry/
 const tokenUnit = 1_000_000n;
 const requestedA = 70;
 const requestedB = 50;
+
+function toWslPath(windowsPath: string): string {
+  const match = /^([A-Za-z]):[\\/]/.exec(windowsPath);
+  if (!match) throw new Error("Expected an absolute Windows path");
+  return "/mnt/" + match[1].toLowerCase() + "/" + windowsPath.slice(3).replaceAll("\\", "/");
+}
 
 function verify(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -50,9 +57,15 @@ function anvilPort(child: ChildProcessWithoutNullStreams): Promise<number> {
 
 export async function runBookingDemo() {
   const options = { timeout: 120_000, maxBuffer: 2_000_000 };
+  const forgeCommand = process.platform === "win32"
+    ? exec("wsl", [
+      "-d", "Ubuntu", "--cd", toWslPath(evmRoot), "--", "bash", "-lc",
+      "export PATH=\"$HOME/.foundry/bin:$PATH\"; forge test --json --match-path test/QoreLeaseEscrow.t.sol",
+    ], { ...options, cwd: evmRoot })
+    : exec("forge", ["test", "--json", "--match-path", "test/QoreLeaseEscrow.t.sol"], { ...options, cwd: evmRoot });
   const [native, evm] = await Promise.all([
     exec("cargo", ["test", "--locked", "--test", "e2e_native", "--", "--nocapture"], { ...options, cwd: nativeRoot }),
-    exec("forge", ["test", "--json", "--match-path", "test/QoreLeaseEscrow.t.sol"], { ...options, cwd: evmRoot }),
+    forgeCommand,
   ]);
   const bond = /QORELEASE_DEMO_BOND (\d+) (\d+)/.exec(native.stdout);
   verify(bond, "the Native test did not report its final bond");
@@ -64,7 +77,12 @@ export async function runBookingDemo() {
     verify(cases[`test_${name}()`]?.status === "Success", `Foundry did not pass ${name}`);
   }
 
-  const anvil = spawn("anvil", ["--host", "127.0.0.1", "--port", "0", "--accounts", "3"], { cwd: evmRoot });
+  const anvil = process.platform === "win32"
+    ? spawn("wsl", [
+      "-d", "Ubuntu", "--cd", toWslPath(evmRoot), "--", "bash", "-lc",
+      "export PATH=\"$HOME/.foundry/bin:$PATH\"; exec anvil --host 127.0.0.1 --port 0 --accounts 3",
+    ], { cwd: evmRoot })
+    : spawn("anvil", ["--host", "127.0.0.1", "--port", "0", "--accounts", "3"], { cwd: evmRoot });
   anvil.stderr.resume();
   try {
     const port = await anvilPort(anvil);
@@ -85,7 +103,8 @@ async function runTransactions(port: number) {
   const mnemonic = "test test test test test test test test test test test junk";
   const buyerA = mnemonicToAccount(mnemonic);
   const buyerB = mnemonicToAccount(mnemonic, { addressIndex: 1 });
-  const provider = mnemonicToAccount(mnemonic, { addressIndex: 2 }).address;
+  const providerAccount = mnemonicToAccount(mnemonic, { addressIndex: 2 });
+  const provider = providerAccount.address;
   const monitors = [privateKeyToAccount(generatePrivateKey()), privateKeyToAccount(generatePrivateKey())] as const;
   const chain = createPublicClient({ chain: local, transport: http(), pollingInterval: 100 });
   const wallet = createWalletClient({ chain: local, transport: http(), account: buyerA });
@@ -116,6 +135,7 @@ async function runTransactions(port: number) {
   const escrow = await deploy("QoreLeaseEscrow", [token, buyerA.address, bridge, "qor1localregistry", "qor1localescrow"]);
   const nativeMock = await deploy("MockNativeTarget", [100n, bridge, escrow]);
   await write("MockCrossVMBridge", bridge, "setNativeTarget", [nativeMock]);
+  await write("MockNativeTarget", nativeMock, "setProviderPayout", [provider]);
   for (const monitor of monitors) await write("QoreLeaseEscrow", escrow, "authorizeMonitor", [monitor.address, true]);
   for (const buyer of [buyerA, buyerB]) {
     await write("MockFUSD", token, "mint", [buyer.address, 1_000n * tokenUnit]);
@@ -130,16 +150,43 @@ async function runTransactions(port: number) {
     requestedUnits: requestedA, permittedUnits: requestedA,
   });
   async function createJob(account: typeof buyerA, units: number, index: bigint) {
-    await write("QoreLeaseEscrow", escrow, "createRequestWithSla", [{
+    const request = {
       salt: keccak256(stringToHex(`buyer-${index}`)), termsHash, slotTermsHash,
       providerId: job.providerId, slotId: job.slotId, startTime: BigInt(now), endTime: BigInt(job.deadline),
-      units, pricePerUnit: tokenUnit, providerPayout: provider, minSuccessBps: 9_800, maxP95LatencyMs: 800,
-    }], account);
-    return await read("QoreLeaseEscrow", escrow, "jobIdAt", [index]) as Hex;
+      units, pricePerUnit: tokenUnit, minSuccessBps: 9_800, maxP95LatencyMs: 800,
+    };
+    const offer: ProviderOfferAuthorization = {
+      providerId: job.providerId,
+      slotId: job.slotId,
+      providerPayout: provider,
+      pricePerUnit: tokenUnit,
+      maxUnits: 100,
+      termsHash,
+      slotTermsHash,
+      startTime: BigInt(now),
+      endTime: BigInt(job.deadline),
+      minSuccessBps: 9_800,
+      maxP95LatencyMs: 800,
+      expiration: BigInt(job.deadline),
+      nonce: index,
+    };
+    const signature = await providerAccount.signTypedData({
+      domain: { name: "QoreLease", version: "1", chainId: local.id, verifyingContract: escrow },
+      types: PROVIDER_OFFER_TYPES,
+      primaryType: "ProviderOffer",
+      message: offer,
+    });
+    await write("QoreLeaseEscrow", escrow, "createRequest", [request, offer, signature], account);
+    return {
+      jobId: await read("QoreLeaseEscrow", escrow, "jobIdAt", [index]) as Hex,
+      signature,
+      offer,
+    };
   }
   const balance = async (address: Address) => await read("MockFUSD", token, "balanceOf", [address]) as bigint;
   const capacity = Number(await read("MockNativeTarget", nativeMock, "capacity"));
-  const jobA = await createJob(buyerA, requestedA, 0n);
+  const accepted = await createJob(buyerA, requestedA, 0n);
+  const jobA = accepted.jobId;
   const bookingHash = await write("QoreLeaseEscrow", escrow, "acceptOffer", [jobA]);
   const reserved = Number(await read("MockNativeTarget", nativeMock, "totalReserved"));
   const held = await balance(escrow);
@@ -148,7 +195,7 @@ async function runTransactions(port: number) {
   const jobB = await createJob(buyerB, requestedB, 1n);
   const buyerBefore = await balance(buyerB.address);
   const allowanceBefore = await read("MockFUSD", token, "allowance", [buyerB.address, escrow]);
-  const rejectedHash = await write("QoreLeaseEscrow", escrow, "acceptOffer", [jobB], buyerB, true);
+  const rejectedHash = await write("QoreLeaseEscrow", escrow, "acceptOffer", [jobB.jobId], buyerB, true);
   const buyerAfter = await balance(buyerB.address);
   const allowanceAfter = await read("MockFUSD", token, "allowance", [buyerB.address, escrow]);
   verify(buyerBefore === buyerAfter && allowanceBefore === allowanceAfter && await balance(escrow) === held
@@ -164,10 +211,32 @@ async function runTransactions(port: number) {
   verify(settled.status === "success" && await balance(escrow) === 0n && paid === held
     && await read("MockNativeTarget", nativeMock, "isFinalized", [jobA]) === true, "settlement state mismatch");
   return {
+    source: "local-evm-mock-transaction",
+    chainId: local.id,
+    escrowAddress: escrow,
     capacity, reserved, availableAfterRejection: capacity - reserved, rejectedUnits: requestedB,
     buyerBefore: formatUnits(buyerBefore, 6), buyerAfter: formatUnits(buyerAfter, 6), held: formatUnits(held, 6),
     allowanceUnchanged: true, providerPaid: formatUnits(paid, 6), escrowAfterSettlement: "0",
     jobId: jobA, bookingHash, rejectedHash, settlementHash: settled.transactionHash, settlementBlock: String(settled.blockNumber),
+    providerAuthorization: {
+      providerId: accepted.offer.providerId,
+      slotId: accepted.offer.slotId,
+      providerPayout: provider,
+      pricePerUnit: formatUnits(accepted.offer.pricePerUnit, 6),
+      maxUnits: accepted.offer.maxUnits,
+      acceptedUnits: requestedA,
+      termsHash: accepted.offer.termsHash,
+      slotTermsHash: accepted.offer.slotTermsHash,
+      startTime: String(accepted.offer.startTime),
+      endTime: String(accepted.offer.endTime),
+      minSuccessBps: accepted.offer.minSuccessBps,
+      maxP95LatencyMs: accepted.offer.maxP95LatencyMs,
+      expiration: String(accepted.offer.expiration),
+      nonce: String(accepted.offer.nonce),
+      domainChainId: local.id,
+      verifyingContract: escrow,
+      signature: accepted.signature,
+    },
     completedUnits: delivery.completedUnits, failedUnits: delivery.failedUnits, p95LatencyMs: delivery.p95LatencyMs,
     monitors: [first, second], forcedRollback: true, partialRefundVerified: true,
   };

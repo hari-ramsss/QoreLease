@@ -47,15 +47,16 @@ export function HeroSprint({
           transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
         >
           <p className="t-label text-muted-foreground">
-            QoreChain Cross-VM Procurement · Diana 9800
+            QoreLease protocol demo · Diana 9800 read-only target
           </p>
           <h1 className="t-h1 mt-4 text-foreground">
             Reserve AI capacity. Settle on measured delivery.
           </h1>
           <p className="mt-5 max-w-[52ch] text-base leading-relaxed text-muted-foreground">
-            Lock fUSD escrow on EVM and reserve bonded Native capacity in one
-            atomic cross-VM call. Dual EIP-712 monitor attestations release
-            payment per delivered unit and slash SLA breaches automatically.
+            The local contracts implement EVM escrow, provider-signed offers,
+            Native capacity and bond accounting, and dual-monitor settlement.
+            Browser controls are UI simulations; the Anvil demo runs local
+            EVM mocks. Diana is read-only and the product contracts are not deployed.
           </p>
 
           <div
@@ -67,7 +68,7 @@ export function HeroSprint({
               className="btn-primary"
               onClick={() => leader && onSelectOfferForBooking(leader)}
             >
-              Reserve with {leader?.archetype ?? "Provider"}
+              Preview {leader?.archetype ?? "Provider"} booking
               <ArrowRight className="size-4" />
             </button>
             <button
@@ -115,7 +116,7 @@ export function HeroSprint({
                   Provider Sprint · invoice-extraction-v1
                 </p>
                 <p className="mt-0.5 text-sm font-medium text-foreground">
-                  Rank active Native slots by buyer priority
+                  Rank sample provider offers by buyer priority
                 </p>
               </div>
               <StatusBadge status="reserved" statuses={{ reserved: { label: "Local Sim Ready", color: "#0d9488", icon: "dot" } }} size="sm" />

@@ -18,4 +18,9 @@ contract RevertingAfterNativeCall {
         escrow.acceptOffer(jobId);
         revert("forced later EVM revert");
     }
+
+    function timeoutThenRevert(bytes32 jobId) external {
+        escrow.finalizeTimeout(jobId);
+        revert("forced timeout revert");
+    }
 }

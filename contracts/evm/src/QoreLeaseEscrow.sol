@@ -32,7 +32,8 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         Funded, // 2 fUSD is escrowed; Native capacity not yet accepted
         Reserved, // 3 Native accepted the capacity commitment
         Settled, // 4 evidence accepted, provider paid
-        Refunded // 5 reservation released, buyer refunded
+        Refunded, // 5 reservation released, buyer refunded
+        TimedOut // 6 default failure penalized and buyer refunded
     }
 
     struct Job {
@@ -58,6 +59,9 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         uint32 maxP95LatencyMs;
         JobState state;
         uint64 createdAt;
+        bytes32 offerHash;
+        uint64 offerExpiration;
+        uint256 offerChainId;
     }
 
     struct Request {
@@ -70,9 +74,24 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         uint64 endTime;
         uint32 units;
         uint256 pricePerUnit;
-        address providerPayout;
         uint16 minSuccessBps;
         uint32 maxP95LatencyMs;
+    }
+
+    struct ProviderOffer {
+        string providerId;
+        string slotId;
+        address providerPayout;
+        uint256 pricePerUnit;
+        uint32 maxUnits;
+        bytes32 termsHash;
+        bytes32 slotTermsHash;
+        uint64 startTime;
+        uint64 endTime;
+        uint16 minSuccessBps;
+        uint32 maxP95LatencyMs;
+        uint64 expiration;
+        uint256 nonce;
     }
 
     IERC20Like public immutable fusd;
@@ -80,12 +99,14 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
     bytes32[] public jobIds;
 
     mapping(bytes32 => Job) internal _jobs;
+    mapping(bytes32 => bool) public consumedOffers;
     event RequestCreated(bytes32 indexed jobId, address indexed buyer, bytes32 termsHash, uint32 units);
     event FundsEscrowed(bytes32 indexed jobId, address indexed buyer, uint256 amount);
     event CapacityReserved(bytes32 indexed jobId, uint256 reservedUnits, uint256 availableUnits);
     event EvidenceSubmitted(bytes32 indexed jobId, address monitorA, address monitorB, bytes32 evidenceHash, uint256 deliveredUnits, bool slaBreached);
     event JobSettled(bytes32 indexed jobId, address indexed providerPayout, uint256 providerPaid, uint256 buyerRefunded, uint256 deliveredUnits);
     event JobRefunded(bytes32 indexed jobId, uint256 buyerRefunded);
+    event JobTimedOut(bytes32 indexed jobId, uint256 buyerRefunded);
     event MonitorAuthorized(address indexed monitor, bool allowed);
 
     error InvalidJobId();
@@ -96,6 +117,13 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
     error UnitsZero();
     error PriceZero();
     error ProviderPayoutZero();
+    error ProviderPayoutMismatch(address expected, address actual);
+    error InvalidProviderOfferSignature();
+    error ProviderOfferTermsMismatch();
+    error ProviderOfferExpired();
+    error ProviderOfferAlreadyConsumed();
+    error ProviderOfferWrongChain();
+    error TimeoutNotReached();
     error NativeRegistryNotConfigured();
     error BridgeNotConfigured();
     error EscrowBalanceShortfall();
@@ -112,6 +140,13 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
     error RefundWindowClosed();
     error EvidenceNotAccepted();
     error ZeroAmount();
+
+    uint64 public constant TIMEOUT_GRACE_PERIOD = 1 hours;
+    bytes32 private constant EIP712_DOMAIN_TYPEHASH =
+        keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+    bytes32 private constant PROVIDER_OFFER_TYPEHASH = keccak256(
+        "ProviderOffer(string providerId,string slotId,address providerPayout,uint256 pricePerUnit,uint32 maxUnits,bytes32 termsHash,bytes32 slotTermsHash,uint64 startTime,uint64 endTime,uint16 minSuccessBps,uint32 maxP95LatencyMs,uint64 expiration,uint256 nonce)"
+    );
 
     constructor(
         address fusd_,
@@ -142,47 +177,41 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
 
     // ---------------------------------------------------------------- request / escrow
 
-    /// @notice Buyer creates a service request with immutable terms.
-    /// @param salt Buyer-chosen salt; with the buyer address it makes the job id
-    ///        deterministic and replay-resistant.
-    /// @param slotTermsHash The Native published slot terms hash the job commits to.
+    /// @notice Buyer creates a request from a provider-signed, one-time EIP-712 offer.
     function createRequest(
-        bytes32 salt,
-        bytes32 termsHash,
-        bytes32 slotTermsHash,
-        string calldata providerId,
-        string calldata slotId,
-        uint64 startTime,
-        uint64 endTime,
-        uint32 units,
-        uint256 pricePerUnit,
-        address providerPayout
+        Request calldata request,
+        ProviderOffer calldata offer,
+        bytes calldata providerSignature
     ) external returns (bytes32 jobId) {
-        return _createRequest(Request(salt, termsHash, slotTermsHash, providerId, slotId, startTime,
-            endTime, units, pricePerUnit, providerPayout, 0, type(uint32).max));
-    }
-
-    function createRequestWithSla(Request calldata request) external returns (bytes32) {
-        return _createRequest(request);
-    }
-
-    function _createRequest(Request memory request) internal returns (bytes32 jobId) {
         if (request.endTime <= request.startTime || request.endTime <= block.timestamp) revert SlotWindowInvalid();
         if (request.units == 0) revert UnitsZero();
         if (request.pricePerUnit == 0) revert PriceZero();
-        if (request.providerPayout == address(0)) revert ProviderPayoutZero();
         if (request.minSuccessBps > 10_000) revert InvalidServiceLevel();
+        if (offer.expiration <= block.timestamp) revert ProviderOfferExpired();
+        if (offer.providerPayout == address(0)) revert ProviderPayoutZero();
+        if (
+            keccak256(bytes(request.providerId)) != keccak256(bytes(offer.providerId))
+                || keccak256(bytes(request.slotId)) != keccak256(bytes(offer.slotId))
+                || request.pricePerUnit != offer.pricePerUnit || request.units > offer.maxUnits
+                || request.termsHash != offer.termsHash || request.slotTermsHash != offer.slotTermsHash
+                || request.startTime != offer.startTime || request.endTime != offer.endTime
+                || request.minSuccessBps != offer.minSuccessBps
+                || request.maxP95LatencyMs != offer.maxP95LatencyMs
+        ) revert ProviderOfferTermsMismatch();
 
-        jobId = keccak256(
-            abi.encode(address(this), msg.sender, request.salt, request.termsHash, request.slotTermsHash,
-                request.providerId, request.slotId, request.units, request.pricePerUnit)
-        );
+        bytes32 signedOfferHash = _offerDigest(offer);
+        address offerSigner = QoreLeaseDelivery.recover(signedOfferHash, providerSignature);
+        if (offerSigner == address(0) || offerSigner != offer.providerPayout) {
+            revert InvalidProviderOfferSignature();
+        }
+
+        jobId = keccak256(abi.encode(address(this), msg.sender, request.salt, signedOfferHash, request.units));
         if (_jobs[jobId].state != JobState.None) revert InvalidJobId();
 
         Job storage job = _jobs[jobId];
         job.jobId = jobId;
         job.buyer = msg.sender;
-        job.providerPayout = request.providerPayout;
+        job.providerPayout = offer.providerPayout;
         job.termsHash = request.termsHash;
         job.slotTermsHash = request.slotTermsHash;
         job.providerId = request.providerId;
@@ -195,6 +224,9 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         job.maxP95LatencyMs = request.maxP95LatencyMs;
         job.state = JobState.Created;
         job.createdAt = uint64(block.timestamp);
+        job.offerHash = signedOfferHash;
+        job.offerExpiration = offer.expiration;
+        job.offerChainId = block.chainid;
 
         jobIds.push(jobId);
         emit RequestCreated(jobId, msg.sender, request.termsHash, request.units);
@@ -208,9 +240,50 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         if (msg.sender != job.buyer) revert NotBuyer();
         if (job.state != JobState.Created) revert InvalidState(job.state);
         if (block.timestamp >= job.endTime) revert SlotWindowInvalid();
+        if (block.timestamp >= job.offerExpiration) revert ProviderOfferExpired();
+        if (block.chainid != job.offerChainId) revert ProviderOfferWrongChain();
+        if (consumedOffers[job.offerHash]) revert ProviderOfferAlreadyConsumed();
 
+        consumedOffers[job.offerHash] = true;
         _escrowFunds(jobId);
         _reserveCapacity(jobId);
+    }
+
+    /// @notice EIP-712 digest providers sign for an offer.
+    function offerDigest(ProviderOffer calldata offer) external view returns (bytes32) {
+        return _offerDigest(offer);
+    }
+
+    function _offerDigest(ProviderOffer calldata offer) internal view returns (bytes32) {
+        bytes32 domainSeparator = keccak256(
+            abi.encode(
+                EIP712_DOMAIN_TYPEHASH,
+                keccak256("QoreLease"),
+                keccak256("1"),
+                block.chainid,
+                address(this)
+            )
+        );
+        bytes memory offerPrefix = abi.encode(
+            PROVIDER_OFFER_TYPEHASH,
+            keccak256(bytes(offer.providerId)),
+            keccak256(bytes(offer.slotId)),
+            offer.providerPayout,
+            offer.pricePerUnit,
+            offer.maxUnits,
+            offer.termsHash
+        );
+        bytes memory offerSuffix = abi.encode(
+            offer.slotTermsHash,
+            offer.startTime,
+            offer.endTime,
+            offer.minSuccessBps,
+            offer.maxP95LatencyMs,
+            offer.expiration,
+            offer.nonce
+        );
+        bytes32 structHash = keccak256(bytes.concat(offerPrefix, offerSuffix));
+        return keccak256(abi.encodePacked("\x19\x01", domainSeparator, structHash));
     }
 
     /// @notice Reserves Native capacity for an already-escrowed job.
@@ -253,7 +326,10 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         if (result.jobId != jobId) revert WrongJobInResponse(jobId, result.jobId);
         if (result.termsHash != job.termsHash) revert TermsMismatch(job.termsHash, result.termsHash);
         if (result.reservedUnits != job.units) revert InvalidDeliveredUnits(result.reservedUnits, job.units);
-
+        if (result.providerPayout == address(0)) revert ProviderPayoutZero();
+        if (result.providerPayout != job.providerPayout) {
+            revert ProviderPayoutMismatch(job.providerPayout, result.providerPayout);
+        }
         job.state = JobState.Reserved;
         emit CapacityReserved(jobId, result.reservedUnits, result.availableUnits);
     }
@@ -322,7 +398,6 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         if (job.state == JobState.None) revert UnknownJob();
         if (job.state != JobState.Reserved) revert InvalidState(job.state);
         if (!job.evidenceAccepted) revert EvidenceNotAccepted();
-        if (block.timestamp >= job.endTime) revert InvalidReportWindow();
         if (bytes(nativeRegistryAddress).length == 0) revert NativeRegistryNotConfigured();
         if (bridgeAddress == address(0)) revert BridgeNotConfigured();
 
@@ -335,6 +410,7 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
 
         if (result.jobId != jobId) revert WrongJobInResponse(jobId, result.jobId);
         if (result.termsHash != job.termsHash) revert TermsMismatch(job.termsHash, result.termsHash);
+        if (result.reservedUnits != job.units) revert InvalidDeliveredUnits(result.reservedUnits, job.units);
         if (result.deliveredUnits != job.deliveredUnits) {
             revert InvalidDeliveredUnits(result.deliveredUnits, job.deliveredUnits);
         }
@@ -358,10 +434,16 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         Job storage job = _jobs[jobId];
         if (job.state == JobState.None) revert UnknownJob();
         if (job.state != JobState.Funded && job.state != JobState.Reserved) revert InvalidState(job.state);
-        if (msg.sender != job.buyer && block.timestamp < job.endTime) revert NotBuyer();
-        if (job.state == JobState.Reserved && block.timestamp >= job.startTime && block.timestamp < job.endTime) {
-            revert RefundWindowClosed();
+        if (job.state == JobState.Reserved && block.timestamp >= job.startTime) {
+            if (block.timestamp < uint256(job.endTime) + TIMEOUT_GRACE_PERIOD) revert RefundWindowClosed();
+            if (job.evidenceAccepted) {
+                settle(jobId);
+                return;
+            }
+            _timeout(jobId, job);
+            return;
         }
+        if (msg.sender != job.buyer) revert NotBuyer();
         if (bridgeAddress == address(0)) revert BridgeNotConfigured();
         if (bytes(nativeRegistryAddress).length == 0) revert NativeRegistryNotConfigured();
 
@@ -375,6 +457,10 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
             );
             if (result.jobId != jobId) revert WrongJobInResponse(jobId, result.jobId);
             if (result.termsHash != job.termsHash) revert TermsMismatch(job.termsHash, result.termsHash);
+            if (result.reservedUnits != job.units) {
+                revert InvalidDeliveredUnits(result.reservedUnits, job.units);
+            }
+            if (result.deliveredUnits != 0) revert InvalidDeliveredUnits(result.deliveredUnits, 0);
         }
 
         uint256 refundAmount = job.totalEscrow - job.escrowRefunded;
@@ -382,6 +468,43 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
         if (escrowedTotal >= refundAmount) escrowedTotal -= refundAmount;
         if (refundAmount > 0) _safeTransfer(fusd, job.buyer, refundAmount);
         emit JobRefunded(jobId, refundAmount);
+    }
+
+    /// @notice Resolve a provider default after the evidence cutoff and grace period.
+    /// @dev Permissionless trigger; Native authorizes only this escrow and applies the agreed bond penalty.
+    function finalizeTimeout(bytes32 jobId) external {
+        Job storage job = _jobs[jobId];
+        if (job.state == JobState.None) revert UnknownJob();
+        if (job.state != JobState.Reserved) revert InvalidState(job.state);
+        if (job.evidenceAccepted) revert EvidenceAlreadyAccepted();
+        if (block.timestamp < uint256(job.endTime) + TIMEOUT_GRACE_PERIOD) revert TimeoutNotReached();
+        _timeout(jobId, job);
+    }
+
+    function _timeout(bytes32 jobId, Job storage job) internal {
+        if (job.evidenceAccepted) revert EvidenceAlreadyAccepted();
+        if (bytes(nativeRegistryAddress).length == 0) revert NativeRegistryNotConfigured();
+        if (bridgeAddress == address(0)) revert BridgeNotConfigured();
+        job.state = JobState.TimedOut;
+        bytes memory response = CrossVMBridgeService.callNative(
+            bridgeAddress,
+            nativeRegistryAddress,
+            bytes(string.concat('{"timeout_reservation":{"job_id":"', CrossVMBridgeService.encodeBytes32(jobId), '"}}'))
+        );
+        CrossVMResponseCodec.NativeResult memory result = CrossVMResponseCodec.decodeOperation(
+            response,
+            CrossVMResponseCodec.OP_TIMEOUT
+        );
+        if (result.jobId != jobId) revert WrongJobInResponse(jobId, result.jobId);
+        if (result.termsHash != job.termsHash) revert TermsMismatch(job.termsHash, result.termsHash);
+        if (result.reservedUnits != job.units) revert InvalidDeliveredUnits(result.reservedUnits, job.units);
+        if (result.deliveredUnits != 0) revert InvalidDeliveredUnits(result.deliveredUnits, 0);
+        uint256 refundAmount = job.totalEscrow - job.escrowRefunded;
+        job.escrowRefunded = job.totalEscrow;
+        if (escrowedTotal >= refundAmount) escrowedTotal -= refundAmount;
+        if (refundAmount > 0) _safeTransfer(fusd, job.buyer, refundAmount);
+        emit JobRefunded(jobId, refundAmount);
+        emit JobTimedOut(jobId, refundAmount);
     }
 
     // ---------------------------------------------------------------- views
@@ -437,7 +560,11 @@ contract QoreLeaseEscrow is QoreLeaseConfig, QoreLeaseMonitorRoles {
                     job.providerId,
                     '","slot_id":"',
                     job.slotId,
-                    '","units":"',
+                    '","start_time":',
+                    _toString(job.startTime),
+                    ',"end_time":',
+                    _toString(job.endTime),
+                    ',"units":"',
                     _toString(job.units),
                     '","terms_hash":"',
                     CrossVMBridgeService.encodeBytes32(job.termsHash),

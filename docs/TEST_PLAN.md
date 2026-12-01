@@ -25,27 +25,33 @@ The first run may download Rust dependencies and the configured Solidity compile
 From Windows PowerShell, run `powershell -ExecutionPolicy Bypass -File scripts/local-e2e.ps1`.
 Use `-Distribution <name>` if your WSL distribution is called something other than `Ubuntu`.
 
-## Native Rust — `TESTED LOCALLY` (12 passed)
+## Native Rust — `TESTED LOCALLY` (15 total: 14 unit + 1 integration, 1 Dec 2026)
 
 Registration with valid/insufficient stake; `uqor`-only checked aggregation;
 staking query error propagation via controlled mock; bond deposit with correct
 and wrong denomination; bond lock/release/withdraw; slot publication and
 overlap rejection; successful reservation; insufficient capacity; insufficient
-bond; duplicate job; unauthorized escrow caller; expired slot; permissionless
-expiry release; double finalization; breach penalty accounting; strict response
-layout; config authorization. `tests/e2e_native.rs` drives the real entry points
-for the 100/70/50 overbooking scenario.
+bond; duplicate job; unauthorized escrow caller; expired slot and rejection of
+permissionless expiry release; double finalization; breach and timeout penalty
+accounting; payout address validation/storage; strict v2 response layout; config
+authorization; JSON-number encoding for Native `u64` slot times; and reservation
+snapshotting of the configured penalty rate. `tests/e2e_native.rs` drives the
+real entry points for the 100/70/50 overbooking scenario.
 
 These tests use `MockQuerier` staking entries. They are not Diana verification.
 
-## Solidity / Foundry — `TESTED LOCALLY` (16 passed)
+## Solidity / Foundry — `TESTED LOCALLY` (20 passed, 1 Dec 2026)
 
 Successful escrow + Native reservation; overbooking rejection with buyer B fUSD
 rollback; Native rejection revert; empty bridge response; malformed response;
 wrong job/terms in response; duplicate reservation; bridge failure; invalid
 evidence cannot pay; valid settlement with duplicate rejection; failed
 settlement leaves funds in escrow; refund releases Native state; forced later
-EVM revert undoes the stateful native mock's change. Signed-evidence coverage
+EVM revert undoes the stateful native mock's change. New regressions verify
+registry-sourced payout, timeout grace and default penalty, evidence precedence,
+bridge failure, duplicate timeout, forced EVM revert after Native timeout, and
+Native `u64` timestamp fields encoded as JSON numbers.
+Signed-evidence coverage
 includes missing or invalid signatures, duplicate or unauthorized monitors,
 disagreement, replay, expired evidence, and a failed SLA that sets the Native
 breach flag and refunds undelivered units.
@@ -53,7 +59,7 @@ breach flag and refunds undelivered units.
 Foundry 1.5.1-stable, solc 0.8.24, forge-std v1.9.6 pinned. Atomicity tests use
 stateful mocked bridge/native contracts. They do not prove Diana bridge behaviour.
 
-## Provider adapter — `TESTED LOCALLY` (9 passed)
+## Provider adapter — `TESTED LOCALLY` (9 passed, 1 Dec 2026)
 
 Valid reservation permits execution; missing reservation rejects before any
 workload call; expired reservation rejects; request exceeding reserved units
@@ -62,7 +68,7 @@ rejected; slot start and distinct slot terms are honored; Native REST responses
 are decoded; independent workload executions produce recoverable EIP-712
 signatures and settlement calldata.
 
-## Local E2E — `TESTED LOCALLY`
+## Local E2E — `TESTED LOCALLY` (adapter run fresh on 1 Dec 2026)
 
 The runner exercises three local stages. Rust tests the Native registry with
 mocked staking. Solidity exercises the escrow with a stateful local bridge and

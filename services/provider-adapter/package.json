@@ -8,7 +8,7 @@
     "node": ">=22.6.0"
   },
   "scripts": {
-    "test": "node --experimental-strip-types --test src/adapter.test.ts",
+    "test": "node --experimental-strip-types --test src/adapter.test.ts src/provider-offer.test.ts src/diana-telemetry.test.mjs",
     "e2e": "node --experimental-strip-types src/e2e.ts",
     "monitor": "node --experimental-strip-types src/monitor-job.ts",
     "demo": "node --experimental-strip-types src/demo-server.ts"

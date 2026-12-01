@@ -1,0 +1,45 @@
+No files changed, compilation skipped
+
+Ran 33 tests for test/QoreLeaseEscrow.t.sol:QoreLeaseEscrowTest
+[PASS] test_acceptedEvidenceWinsAfterDeadlineAndTimeoutDoesNotSlash() (gas: 1948781)
+[PASS] test_bridgeFailureIsHandled() (gas: 919061)
+[PASS] test_buyerCannotSubstitutePayoutAfterProviderSignature() (gas: 35506)
+[PASS] test_deliveryReportSignatureIsBoundToChainAndEscrow() (gas: 5170793)
+[PASS] test_duplicateReservationIsRejected() (gas: 1392775)
+[PASS] test_emptyBridgeResponseIsRejected() (gas: 932521)
+[PASS] test_evidenceCannotBeReplayedOrAcceptedAfterItsWindow() (gas: 2450672)
+[PASS] test_evidenceRequiresTwoDistinctAuthorizedMonitorsAndAgreement() (gas: 1452580)
+[PASS] test_failedSettlementLeavesFundsInEscrow() (gas: 1561796)
+[PASS] test_failedSlaSetsNativeBreachAndRefundsUndeliveredUnits() (gas: 2072388)
+[PASS] test_highBitsInNativeResponseHeaderAreRejected() (gas: 2748378)
+[PASS] test_invalidEvidenceCannotTriggerPayment() (gas: 1419255)
+[PASS] test_invalidProviderOfferSignatureIsRejected() (gas: 24384)
+[PASS] test_laterEvmRevertUndoesMockedNativeStateChange() (gas: 1618501)
+[PASS] test_laterEvmRevertUndoesNativeTimeoutAndPenaltyCall() (gas: 1698135)
+[PASS] test_localOverbookingRejectionRollsBackBuyerBTransfer() (gas: 2229336)
+Logs:
+  Buyer A booked capacity units: 70
+  Buyer B's request for 50 units was rejected. Capacity remaining: 30
+  Buyer B's mock fUSD balance before and after: 1000 1000
+  Mock fUSD held in escrow for Buyer A: 70
+
+[PASS] test_malformedNativeResponseIsRejected() (gas: 933283)
+[PASS] test_nativeRejectionRevertsEscrow() (gas: 936448)
+[PASS] test_preExecutionCancellationRefundsWithoutPenaltyAndBlocksSettlement() (gas: 1529680)
+[PASS] test_providerOfferAuthorizationIsOneTime() (gas: 1739313)
+[PASS] test_providerOfferCannotBeAcceptedAfterExpiration() (gas: 384278)
+[PASS] test_providerOfferIsBoundToChainAndVerifyingContract() (gas: 3731959)
+[PASS] test_providerOfferTermsAndQuantityCannotBeChangedByBuyer() (gas: 72100)
+[PASS] test_providerPayoutIsSnapshottedAndCannotBeRedirectedAfterReservation() (gas: 1945772)
+[PASS] test_settlementRejectsNativeReservationUnitMismatch() (gas: 1933233)
+[PASS] test_successfulEscrowAndNativeReservation() (gas: 2095454)
+[PASS] test_thirdPartyPayoutCannotOverrideRegisteredNativeProvider() (gas: 1415036)
+[PASS] test_timeoutBridgeFailureLeavesEscrowAndReservationActive() (gas: 1445694)
+[PASS] test_timeoutCannotFinalizeBeforeGracePeriodAndCannotRepeat() (gas: 1528029)
+[PASS] test_timeoutRefundPenalizesDefaultAndReturnsBuyerFunds() (gas: 1533164)
+[PASS] test_validSettlementPaysProviderAndBlocksDuplicateSettlement() (gas: 1975161)
+[PASS] test_wrongJobOrTermsInResponseIsRejected() (gas: 2744019)
+[PASS] test_zeroNativePayoutFailsClosedAndRollsBackBuyerFunding() (gas: 1410229)
+Suite result: ok. 33 passed; 0 failed; 0 skipped; finished in 62.63ms (352.49ms CPU time)
+
+Ran 1 test suite in 221.80ms (62.63ms CPU time): 33 tests passed, 0 failed, 0 skipped (33 total tests)

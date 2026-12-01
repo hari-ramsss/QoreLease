@@ -4,23 +4,14 @@
 >
 > QoreLease is a proposed protocol for reserving measurable API / AI-inference capacity from service providers. QoreChain Native is intended to own provider-side commitments and capacity state; the EVM is intended to hold buyer-side fUSD escrow and settle verified delivery. The design is conditional on the Native-runtime feasibility checks in this document.
 
-**Project status:** Phase 1 local implementation complete; live Diana integration gates still open  
+**Project status:** Local contracts, adapter, reproducible Wasm, CI, and Phase 6 UI complete; live Diana integration gates (`G0-A`..`G0-E`) open  
 **Target network:** QoreChain Diana testnet (`qorechain-diana`, EVM chain ID `9800`)  
 **Target hackathon category:** Cross-VM  
 **Primary implementation document:** This README  
-**Technical source index:** [`SOURCES.md`](SOURCES.md)
+**Technical source index:** [`SOURCES.md`](SOURCES.md)  
+**Final submission docs:** [`docs/FINAL_IMPLEMENTATION_REPORT.md`](docs/FINAL_IMPLEMENTATION_REPORT.md), [`docs/FINAL_DEMO_SCRIPT.md`](docs/FINAL_DEMO_SCRIPT.md), [`docs/FINAL_SUBMISSION_CHECKLIST.md`](docs/FINAL_SUBMISSION_CHECKLIST.md)
 
-> **Phase 1 implementation note (25 November 2026):** The project owner directed
-> implementation to begin before G0-A..E were closed. Actual code now exists in
-> `contracts/qorelease-registry/`, `contracts/evm/`, and
-> `services/provider-adapter/`. All tests are **local**: 12 Rust, 13 Foundry, and
-> 7 adapter tests pass, plus one combined local end-to-end run
-> (`scripts/local-e2e.ps1`). The accepted staking probe, optimized Wasm,
-> checksums, evidence, and Proposal A artifacts are preserved unchanged.
-> No Diana transaction, proposal, upload, or instantiation occurred. The bridge
-> response encoding, staking-query semantics, mapped EVM sender identity, and
-> bridge rollback remain **NOT VERIFIED**. See `docs/ARCHITECTURE.md`,
-> `docs/TEST_PLAN.md`, `docs/decisions/`, and `docs/FEASIBILITY_SPIKES.md`.
+> **Current verified baseline (1 December 2026):** Local suites pass after remediation: **16** Native Rust tests (`cargo test --locked`), **34** Foundry EVM tests (`forge test -vv`), **13** adapter/telemetry tests + **70-unit** E2E workload run, **2** Playwright browser smoke tests, and a clean Vite production build. Reproducible product Wasm (`artifacts/contracts/qorelease_registry.wasm`) is **280,841 bytes** (SHA-256 `d51f1659939935a595b22fe06bc58d86af5c278ec99062bdf8114561fb0b9fe8`). Preserved staking-probe and Proposal #58 artifacts remain untouched. Read-only Diana telemetry (`scripts/diana-preflight.mjs`, height `11067558`) confirms Cross-VM enabled and `0x0901` active while `MsgStoreCode` remains circuit-broken (`Nobody` upload permission) and Proposal #58 was rejected; no product contract has been deployed to Diana yet, and `G0-A`..`G0-E` remain **NOT VERIFIED / BLOCKED_ON_GOV**.
 
 ---
 

@@ -4,9 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port 5173",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview --port 4173"
+    "dev": "vite --port 5173 --strictPort --configLoader runner",
+    "build": "tsc -b && vite build --configLoader runner",
+    "preview": "vite preview --port 4173",
+    "test:smoke": "playwright test"
   },
   "dependencies": {
     "@number-flow/react": "^0.6.2",
@@ -26,6 +27,7 @@
     "viem": "^2.23.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.0",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",

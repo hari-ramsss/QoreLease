@@ -18,10 +18,10 @@ export function ProblemSection() {
             API capacity fails when money and inventory live in different worlds.
           </h2>
           <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-            Standard inference endpoints sell the same GPU pool twice and settle
-            on trust. QoreLease puts capacity inventory and QOR service bonds on
-            Native CosmWasm, while keeping fUSD payment escrow and SLA settlement
-            on EVM.
+            Standard inference endpoints can overcommit capacity and leave SLAs
+            to trust. QoreLease's local contracts place capacity inventory and
+            QOR service bonds on Native CosmWasm, with fUSD escrow and measured
+            settlement on EVM. Diana product deployment remains unverified.
           </p>
         </div>
 
@@ -108,10 +108,9 @@ export function RolesSection({ onNavigate }: LandingSectionsProps) {
                 Compare offers, lock fUSD, and verify delivery receipts.
               </h3>
               <p className="mt-3 max-w-[52ch] text-[15px] leading-relaxed text-muted-foreground">
-                Configure an invoice-extraction brief with minimum success rate
-                and p95 latency bounds. Compare providers in a live BarList,
-                trigger atomic reservations, and test both clean settlement and
-                SLA breach rollback.
+                Compare sample offers in a BarList and inspect a separate local
+                Anvil contract run. The browser-only booking and settlement
+                controls are explicitly simulations.
               </p>
             </div>
             <div className="mt-8 flex items-center justify-between border-t border-border pt-5">
@@ -135,12 +134,12 @@ export function RolesSection({ onNavigate }: LandingSectionsProps) {
                 PROVIDER WORKSPACE
               </span>
               <h3 className="t-h3 mt-2 text-foreground">
-                Manage QOR bonds and publish capacity slots.
+                Inspect sample collateral and simulate a capacity offer.
               </h3>
               <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
-                Inspect delegated stake eligibility, track available versus
-                locked uQOR bonds across active reservations, and publish new
-                time-windowed inference slots.
+                Fixture bond values and browser state show the planned provider
+                flow. No Native provider registration, bond transaction, or
+                PublishSlot transaction is made from this workspace.
               </p>
             </div>
             <div className="mt-8 flex items-center justify-between border-t border-border pt-5">

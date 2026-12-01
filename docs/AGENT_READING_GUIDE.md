@@ -48,7 +48,7 @@ Do not start by reading generated artifacts, lockfiles, the full evidence direct
 - A reservation must not exceed slot capacity or bond coverage. Duplicate job IDs are rejected. Capacity and bond arithmetic is checked.
 - Buyer funds and the Native reservation are intended to be atomic in one EVM transaction: Native rejection must unwind fUSD transfer; a later EVM revert must unwind Native changes. Local stateful mocks test this shape, but Diana must prove it.
 - Native identifies the EVM escrow through bridge-mapped `info.sender`; JSON must not assert identity. The actual mapped identity remains unverified.
-- The proposed Native response is a strict 224-byte, seven-word format. Both sides implement it locally; actual bridge passthrough encoding is unverified.
+- Native response wire format v2 is a strict 256-byte, eight-word format carrying the reserved provider payout. Both sides implement it locally; actual bridge passthrough encoding is unverified.
 - Phase 5 evidence uses two distinct authorized EIP-712 monitor identities, bound to chain, escrow, job and terms. The reports must agree on the required fields. SLA breach changes collateral treatment; the design does not certify semantic output correctness.
 - Fail closed on staking query errors. Never substitute a backend-provided stake boolean while claiming on-chain staking admission.
 

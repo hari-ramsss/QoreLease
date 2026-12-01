@@ -17,7 +17,7 @@ export function ProviderWorkspace({
 }: ProviderWorkspaceProps) {
   const [providerId, setProviderId] = useState("provider-edge-04");
   const [slotId, setSlotId] = useState(
-    `slot-2026-11-30-${String.fromCharCode(97 + offers.length)}`
+    `slot-2026-12-01-${String.fromCharCode(97 + offers.length)}`
   );
   const [totalUnits, setTotalUnits] = useState(200);
   const [pricePerUnit, setPricePerUnit] = useState(0.27);
@@ -39,6 +39,7 @@ export function ProviderWorkspace({
 
     const newOffer: ProviderOffer = {
       id: `offer-${Date.now()}`,
+      source: "local-ui-simulation",
       archetype: "Atlas",
       tagline: "Published local capacity slot",
       providerId: providerId.trim(),
@@ -60,7 +61,7 @@ export function ProviderWorkspace({
     };
 
     onPublishSlot(newOffer);
-    setSlotId(`slot-2026-11-30-${String.fromCharCode(98 + offers.length)}`);
+    setSlotId(`slot-2026-12-01-${String.fromCharCode(98 + offers.length)}`);
   };
 
   return (
@@ -91,25 +92,25 @@ export function ProviderWorkspace({
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-border bg-card p-5">
           <p className="text-[13px] font-medium text-muted-foreground">
-            Available Service Bond
+            Sample / simulated available service bond
           </p>
           <p className="mt-2 font-mono text-2xl font-semibold tabular text-foreground">
             {totalBondAvailable.toLocaleString()} uQOR
           </p>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Liquid collateral ready for new reservations
+            Fixture amounts or provider-entered UI values; not queried from Native.
           </p>
         </div>
 
         <div className="rounded-xl border border-border bg-card p-5">
           <p className="text-[13px] font-medium text-muted-foreground">
-            Locked in Active Jobs
+            UI-simulated locked bond
           </p>
           <p className="mt-2 font-mono text-2xl font-semibold tabular text-foreground">
             {totalBondLocked.toLocaleString()} uQOR
           </p>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Released on clean settlement
+            Native release is covered by local Rust tests; these workspace totals are browser state.
           </p>
         </div>
 
@@ -124,6 +125,14 @@ export function ProviderWorkspace({
             Penalty deducted on failed delivery terms
           </p>
         </div>
+      </div>
+
+      <div className="mt-5 grid gap-3 rounded-xl border border-border bg-card p-5 text-[13px] sm:grid-cols-2 lg:grid-cols-5">
+        <div><p className="text-muted-foreground">Registered provider</p><p className="mt-1 font-medium text-foreground">No live registry query</p></div>
+        <div><p className="text-muted-foreground">Eligibility</p><p className="mt-1 font-medium text-foreground">Mocked staking in Native tests</p></div>
+        <div><p className="text-muted-foreground">Available / locked bond</p><p className="mt-1 font-medium text-foreground">Fixture / UI simulation</p></div>
+        <div><p className="text-muted-foreground">Published Native slots</p><p className="mt-1 font-medium text-foreground">None verified</p></div>
+        <div><p className="text-muted-foreground">Local simulated slots</p><p data-testid="local-simulated-slot-count" className="mt-1 font-medium text-foreground">{offers.filter((offer) => offer.source === "local-ui-simulation").length}</p></div>
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -143,7 +152,7 @@ export function ProviderWorkspace({
                         {offer.archetype} · {offer.providerId}
                       </span>
                       <span className="font-mono text-[13px] text-muted-foreground">
-                        {offer.slotId}
+                        {offer.slotId} · {offer.source === "sample-fixture" ? "sample fixture" : "local UI simulation"}
                       </span>
                     </div>
                     <p className="mt-0.5 text-[13px] text-muted-foreground">
@@ -181,12 +190,12 @@ export function ProviderWorkspace({
             onSubmit={handlePublish}
             className="rounded-xl border border-border bg-card p-6"
           >
-            <p className="t-label text-muted-foreground">Native ExecuteMsg</p>
+            <p className="t-label text-muted-foreground">Local UI simulation · no Native transaction</p>
             <h2 className="t-h3 mt-1 text-foreground">
-              Publish Capacity Slot
+              Create Simulated Capacity Offer
             </h2>
             <p className="mt-1.5 text-[14px] text-muted-foreground">
-              Add a new bonded capacity slot to the local marketplace state.
+              Adds an editable sample offer to this browser session. It does not register a provider or call Native `PublishSlot`.
             </p>
 
             <div className="mt-5 flex flex-col gap-4">
@@ -278,7 +287,7 @@ export function ProviderWorkspace({
 
               <button type="submit" className="btn-primary mt-2 w-full">
                 <Plus className="size-4" />
-                Publish Slot to Registry
+                Create Local Simulated Slot
               </button>
             </div>
           </form>

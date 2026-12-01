@@ -1,13 +1,17 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { runBookingDemo } from "./booking-demo.ts";
+import { getDianaTelemetry } from "./diana-telemetry.mjs";
 
 const host = "127.0.0.1";
 const port = Number(process.argv[2] ?? 4173);
 if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error("Invalid demo port");
 const origin = `http://${host}:${port}`;
-const rest = "https://api-testnet.qore.host";
-const precompile = "0x0000000000000000000000000000000000000901";
+const allowedOrigins = new Set([
+  origin,
+  process.env.QORE_WEB_ORIGIN ?? "http://localhost:5173",
+  "http://127.0.0.1:5173",
+]);
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/demo.js", ["demo.js", "text/javascript; charset=utf-8"]],
@@ -17,36 +21,6 @@ const assets = new Map([
 function json(res: ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(data));
-}
-
-async function diana(path: string) {
-  const response = await fetch(rest + path, {
-    headers: { "User-Agent": "QoreLease-Local-Demo/1.0" }, signal: AbortSignal.timeout(6_000),
-  });
-  if (!response.ok) throw new Error(`Diana HTTP ${response.status}`);
-  return response.json();
-}
-
-async function networkStatus() {
-  const calls = await Promise.allSettled([
-    diana("/cosmos/base/tendermint/v1beta1/blocks/latest"),
-    diana("/cosmos/gov/v1/proposals/58"),
-    diana("/qorechain/crossvm/v1/params"),
-    diana("/cosmos/evm/vm/v1/params"),
-  ]);
-  const [blocks, vote, bridge, evm] = calls.map((call) => call.status === "fulfilled" ? call.value : null);
-  const header = (blocks?.sdk_block ?? blocks?.block)?.header;
-  const bridgeParams = bridge?.params ?? bridge;
-  return {
-    chainId: header?.chain_id ?? null,
-    height: header?.height ?? null,
-    proposal: vote?.proposal?.status ?? null,
-    votingEnds: vote?.proposal?.voting_end_time ?? null,
-    bridgeEnabled: bridgeParams?.enabled ?? null,
-    allowlistedTargets: bridgeParams?.bridge_allowed_targets?.length ?? null,
-    precompileActive: evm?.params?.active_static_precompiles?.some((address: string) =>
-      address.toLowerCase() === precompile) ?? null,
-  };
 }
 
 let running = false;
@@ -60,7 +34,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === "POST" && req.url === "/api/demo") {
-    if (req.headers.origin !== origin) {
+    if (!req.headers.origin || !allowedOrigins.has(req.headers.origin)) {
       json(res, 403, { error: "The demo must be started from its local page." });
       return;
     }
@@ -80,7 +54,12 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === "GET" && req.url === "/api/diana") {
-    json(res, 200, await networkStatus());
+    try {
+      const result = await getDianaTelemetry();
+      json(res, 200, result.telemetry);
+    } catch (error) {
+      json(res, 500, { error: error instanceof Error ? error.message : "Diana telemetry failed." });
+    }
     return;
   }
 

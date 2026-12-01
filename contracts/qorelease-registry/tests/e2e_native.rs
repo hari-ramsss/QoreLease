@@ -6,13 +6,13 @@
 //! a second 50-unit reservation after 70 units are reserved, and that finalizing
 //! the first reservation consumes only delivered units.
 
-use qorelease_registry::{
-    execute, instantiate, query, ContractError, ExecuteMsg, InstantiateMsg, QueryMsg,
-};
 use cosmwasm_std::{
     coin, from_json,
     testing::{mock_dependencies, mock_env, mock_info},
     Addr, FullDelegation, Uint128,
+};
+use qorelease_registry::{
+    execute, instantiate, query, ContractError, ExecuteMsg, InstantiateMsg, QueryMsg,
 };
 
 const ADMIN: &str = "admin";
@@ -66,6 +66,7 @@ fn local_e2e_no_overbooking_and_finalization() {
             provider_id: PROVIDER.into(),
             service_profile: "document-extraction-v1".into(),
             endpoint_manifest_hash: ENDPOINT_HASH.into(),
+            evm_payout_address: "0x0000000000000000000000000000000000000c1c".into(),
         },
     )
     .unwrap();
@@ -104,14 +105,19 @@ fn local_e2e_no_overbooking_and_finalization() {
             job_id: JOB_A.into(),
             provider_id: PROVIDER.into(),
             slot_id: "slot-1".into(),
+            start_time: 1_700_000_000,
+            end_time: 1_800_000_000,
             units: Uint128::new(70),
             terms_hash: HASH.into(),
             slot_terms_hash: HASH.into(),
         },
     )
     .unwrap();
-    let data = reserve_a.data.expect("reserve response must carry wire data");
-    assert_eq!(data.len(), 224, "strict seven-word bridge response");
+    let data = reserve_a
+        .data
+        .expect("reserve response must carry wire data");
+    assert_eq!(data.len(), 256, "strict eight-word v2 bridge response");
+    assert_eq!(&data[254..256], &[0x0c, 0x1c]);
 
     let available: Uint128 = from_json(
         query(
@@ -137,6 +143,8 @@ fn local_e2e_no_overbooking_and_finalization() {
             job_id: JOB_B.into(),
             provider_id: PROVIDER.into(),
             slot_id: "slot-1".into(),
+            start_time: 1_700_000_000,
+            end_time: 1_800_000_000,
             units: Uint128::new(50),
             terms_hash: HASH.into(),
             slot_terms_hash: HASH.into(),
@@ -157,7 +165,11 @@ fn local_e2e_no_overbooking_and_finalization() {
         .unwrap(),
     )
     .unwrap();
-    assert_eq!(available_after, Uint128::new(30), "no capacity leaked on failure");
+    assert_eq!(
+        available_after,
+        Uint128::new(30),
+        "no capacity leaked on failure"
+    );
 
     // 13. Native finalization consumes delivered units and unlocks bond.
     execute(

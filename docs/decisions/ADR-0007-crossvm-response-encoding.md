@@ -1,7 +1,7 @@
 # ADR-0007: Proposed v1 Native response encoding
 
 - Date: 2026-11-25
-- Status: Proposed; locally implemented; Diana format NOT VERIFIED
+- Status: Superseded by ADR-0009; v1 retained as historical decision
 
 ## Context
 A successful low-level bridge call can carry empty or unrelated bytes. Solidity

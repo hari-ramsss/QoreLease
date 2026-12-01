@@ -3,6 +3,7 @@ import type { GateItem, ProviderOffer } from "../types/qorelease.ts";
 export const INITIAL_OFFERS: ProviderOffer[] = [
   {
     id: "offer-swift",
+    source: "sample-fixture",
     archetype: "Swift",
     tagline: "Latency-first inference cluster",
     providerId: "provider-swift-01",
@@ -22,6 +23,7 @@ export const INITIAL_OFFERS: ProviderOffer[] = [
   },
   {
     id: "offer-atlas",
+    source: "sample-fixture",
     archetype: "Atlas",
     tagline: "High-concurrency batch pool",
     providerId: "provider-atlas-02",
@@ -41,6 +43,7 @@ export const INITIAL_OFFERS: ProviderOffer[] = [
   },
   {
     id: "offer-lean",
+    source: "sample-fixture",
     archetype: "Lean",
     tagline: "Cost-efficient structured node",
     providerId: "provider-lean-03",
@@ -66,7 +69,7 @@ export const DIANA_GATES: GateItem[] = [
     name: "Staking Query (AllDelegations)",
     status: "BLOCKED_ON_GOV",
     summary:
-      "Proposal #58 (staking-probe upload) was rejected with 0 votes. Requires a passing governance upload + live delegation query.",
+      "Proposal #58 (staking-probe upload) was rejected. AllDelegations behavior in the deployed Diana runtime remains unverified.",
   },
   {
     id: "G0-B",
@@ -84,7 +87,7 @@ export const DIANA_GATES: GateItem[] = [
   },
   {
     id: "G0-D",
-    name: "Cross-VM Atomicity & 224-Byte Response",
+    name: "Cross-VM Atomicity & v2 Response",
     status: "NOT_VERIFIED",
     summary:
       "Capture real 0x0901 Response.data encoding and prove Native rejection + EVM revert rollback in both directions.",
@@ -94,6 +97,6 @@ export const DIANA_GATES: GateItem[] = [
     name: "Governance Upload, Instantiation & Pin",
     status: "BLOCKED_ON_GOV",
     summary:
-      "qorelease_registry.wasm built (272,021 bytes, SHA-256 09a24d87...); awaiting MsgStoreCode + MsgUpdateParams allowlist vote.",
+      "Product registry Wasm is built locally. MsgStoreCode remains blocked; product contract is not uploaded, instantiated, or allowlisted.",
   },
 ];

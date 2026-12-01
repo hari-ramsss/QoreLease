@@ -4,7 +4,8 @@ import { BarList } from "@/components/uibrik/bar-list/bar-list";
 import { SplitBar } from "@/components/uibrik/split-bar/split-bar";
 import { StatusBadge } from "@/components/uibrik/status-badge/status-badge";
 import { JOB_STATUSES } from "@/data/statuses";
-import type { ProviderOffer, SimJob } from "@/types/qorelease";
+import { LocalEvmDemoPanel } from "@/components/LocalEvmDemoPanel";
+import type { LocalEvmDemoResult, ProviderOffer, SimJob } from "@/types/qorelease";
 
 interface BuyerWorkspaceProps {
   offers: ProviderOffer[];
@@ -19,6 +20,10 @@ interface BuyerWorkspaceProps {
   ) => void;
   onAdvanceJob: (jobId: string, simulateSlaBreach?: boolean) => void;
   onResetDemo: () => void;
+  localEvmDemo: LocalEvmDemoResult | null;
+  localEvmDemoError: string | null;
+  localEvmDemoRunning: boolean;
+  onRunLocalEvmDemo: () => void;
 }
 
 export function BuyerWorkspace({
@@ -29,6 +34,10 @@ export function BuyerWorkspace({
   onReserveJob,
   onAdvanceJob,
   onResetDemo,
+  localEvmDemo,
+  localEvmDemoError,
+  localEvmDemoRunning,
+  onRunLocalEvmDemo,
 }: BuyerWorkspaceProps) {
   const selectedOffer =
     offers.find((o) => o.id === selectedOfferId) ?? offers[0];
@@ -76,14 +85,14 @@ export function BuyerWorkspace({
     }
     if (units > selectedOffer.availableUnits) {
       setRejectionNotice(
-        `Atomic Cross-VM Rollback: ${selectedOffer.slotId} has ${selectedOffer.availableUnits}u available, but ${units}u were requested. Native rejected ReserveCapacity; EVM escrow reverted with 0.00 fUSD retained.`
+        `Local UI simulation only: ${selectedOffer.slotId} shows ${selectedOffer.availableUnits}u available, but ${units}u were requested. No chain call was made and no funds moved.`
       );
       return;
     }
     const bondNeeded = units * selectedOffer.bondPerUnitUqor;
     if (bondNeeded > selectedOffer.bondAvailableUqor) {
       setRejectionNotice(
-        `Atomic Cross-VM Rollback: ${selectedOffer.providerId} lacks ${bondNeeded.toLocaleString()} uQOR free bond. EVM escrow reverted with 0.00 fUSD retained.`
+        `Local UI simulation only: ${selectedOffer.providerId} lacks ${bondNeeded.toLocaleString()} uQOR in the sample balance. No chain call was made and no funds moved.`
       );
       return;
     }
@@ -104,8 +113,11 @@ export function BuyerWorkspace({
         <div>
           <p className="t-label text-muted-foreground">Buyer Procurement</p>
           <h1 className="t-h2 mt-2 text-foreground">
-            Compare slots, lock fUSD escrow, and verify settlement
+            Compare sample offers and inspect settlement evidence
           </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Browser controls marked Local UI simulation change browser state. Run the Anvil demo below for actual local EVM transactions.
+          </p>
         </div>
         <button
           type="button"
@@ -119,6 +131,13 @@ export function BuyerWorkspace({
           Reset Local State
         </button>
       </div>
+
+      <LocalEvmDemoPanel
+        result={localEvmDemo}
+        error={localEvmDemoError}
+        running={localEvmDemoRunning}
+        onRun={onRunLocalEvmDemo}
+      />
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left: Offer Comparison & Capacity */}
@@ -171,6 +190,11 @@ export function BuyerWorkspace({
                 <h2 className="t-h3 mt-1 text-foreground">
                   {selectedOffer?.archetype} · {selectedOffer?.providerId}
                 </h2>
+                <p className="mt-1 text-[12px] text-muted-foreground">
+                  {selectedOffer?.source === "sample-fixture"
+                    ? "Sample offer fixture · no provider signature or Native registration is attached."
+                    : "Locally created slot simulation · not published to the Native registry."}
+                </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {offers.map((o) => (
@@ -279,7 +303,7 @@ export function BuyerWorkspace({
                   className="btn-primary"
                   onClick={handleReserveClick}
                 >
-                  Lock fUSD &amp; Reserve
+                  Create Local UI Simulation
                 </button>
               </div>
             </div>
@@ -305,7 +329,7 @@ export function BuyerWorkspace({
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>
                 <p className="t-label text-muted-foreground">
-                  Active Reservations &amp; Receipts
+                  Local UI Simulations
                 </p>
                 <h2 className="t-h3 mt-1 text-foreground">
                   {jobs.length} {jobs.length === 1 ? "job" : "jobs"} in session
@@ -315,8 +339,7 @@ export function BuyerWorkspace({
 
             {jobs.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                No jobs reserved yet. Lock fUSD above to create a cross-VM
-                reservation.
+                No browser simulation jobs yet. Use the Local EVM demo above to run the actual local contract flow.
               </p>
             ) : (
               <div className="mt-4 flex flex-col gap-3">
@@ -336,7 +359,7 @@ export function BuyerWorkspace({
                           </span>
                         </div>
                         <p className="mt-0.5 font-mono text-[13px] text-muted-foreground">
-                          Escrowed {job.totalEscrowFusd.toFixed(2)} fUSD · Bond{" "}
+                          Simulated escrow {job.totalEscrowFusd.toFixed(2)} fUSD · simulated bond{" "}
                           {job.bondLockedUqor.toLocaleString()} uQOR · {job.createdAt}
                         </p>
                       </div>
@@ -356,7 +379,7 @@ export function BuyerWorkspace({
                           onClick={() => onAdvanceJob(job.jobId, false)}
                         >
                           <CheckCircle2 className="size-4" />
-                          Settle Clean Delivery (100%)
+                          Simulate Clean Delivery in UI
                         </button>
                         <button
                           type="button"
@@ -364,7 +387,7 @@ export function BuyerWorkspace({
                           onClick={() => onAdvanceJob(job.jobId, true)}
                         >
                           <ShieldCheck className="size-4" />
-                          Simulate SLA Breach (70% + Slash)
+                          Simulate SLA Breach in UI (70% + Slash)
                         </button>
                       </div>
                     ) : (

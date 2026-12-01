@@ -1,17 +1,17 @@
 {
-  "crate": "qorelease-registry",
-  "version": "0.1.0",
-  "built_at": "2026-11-30T20:39:50+05:30",
-  "optimizer_image": "cosmwasm/optimizer@sha256:b9c92b2900b7ebaab3499203615c1b8589592bc557355ed3432e48851ffde69e",
-  "platform": "linux/amd64",
-  "cargo_version": "1.81.0",
-  "lockfile_pins": {
-    "base64ct": "1.7.3",
-    "zeroize": "1.8.1"
-  },
-  "artifact_path": "artifacts/contracts/qorelease_registry.wasm",
-  "checksum_path": "artifacts/contracts/qorelease_registry.checksums.txt",
-  "size_bytes": 272021,
-  "sha256": "09a24d87051b600e135437b3c1b683777d10abe316d7cc5aed3c2fc2a8bf84a3",
-  "local_tests": "cargo test --locked: 12 passed (11 unit + 1 integration)"
+    "crate":  "qorelease-registry",
+    "version":  "0.1.0",
+    "built_at":  "2026-12-01T01:52:23+05:30",
+    "optimizer_image":  "cosmwasm/optimizer@sha256:b9c92b2900b7ebaab3499203615c1b8589592bc557355ed3432e48851ffde69e",
+    "platform":  "linux/amd64",
+    "cargo_version":  "1.81.0",
+    "lockfile_pins":  {
+                          "base64ct":  "1.7.3",
+                          "zeroize":  "1.8.1"
+                      },
+    "artifact_path":  "artifacts/contracts/qorelease_registry.wasm",
+    "checksum_path":  "artifacts/contracts/qorelease_registry.checksums.txt",
+    "size_bytes":  280841,
+    "sha256":  "d51f1659939935a595b22fe06bc58d86af5c278ec99062bdf8114561fb0b9fe8",
+    "local_tests":  "cargo test --locked (2026-12-01): 16 passed (15 unit + 1 integration)"
 }

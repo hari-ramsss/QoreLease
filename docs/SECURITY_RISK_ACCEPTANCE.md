@@ -81,3 +81,13 @@ Date: 24 November 2026
 Conditions: Scope, limitations, and non-transfer to production stated in this document remain in force. This acceptance does not authorize submission, upload, instantiation, signing, or transaction broadcast.
 
 This owner decision addresses only this dependency-risk disposition. Proposal A remains a separate governance decision and is **not ready for submission solely because this acceptance exists**.
+
+## Product-code security disposition
+
+The probe-only acceptance above does not cover the QoreLease registry or the
+new provider-payout and timeout paths. These changes have local regression
+coverage, but they have not been deployed or exercised through Diana. The Native
+owner's explicit EVM payout selection, unverified response-v2 passthrough, and
+the timeout penalty's inability to distinguish provider default from monitor
+outage remain open deployment risks. No production or Diana risk acceptance is
+recorded here.

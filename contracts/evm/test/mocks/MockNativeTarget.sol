@@ -18,6 +18,7 @@ contract MockNativeTarget {
     address public authorizedEscrow;
     address public bridge;
     mapping(bytes32 => Record) public reservations;
+    address public providerPayout = address(0xC1C);
 
     bool public forceReject;
     bool public returnEmpty;
@@ -25,6 +26,9 @@ contract MockNativeTarget {
     bool public returnWrongJob;
     bool public returnWrongTerms;
     bool public returnWrongOperation;
+    bool public returnWrongReservedUnits;
+    bool public returnHighVersionBits;
+    bool public returnHighOperationBits;
 
     event Dispatch(string operation, bytes payload, address caller);
 
@@ -58,6 +62,16 @@ contract MockNativeTarget {
         returnWrongOperation = returnWrongOperation_;
     }
 
+    function setProviderPayout(address providerPayout_) external {
+        providerPayout = providerPayout_;
+    }
+
+    function setResponseCorruption(bool wrongReservedUnits_, bool highVersionBits_, bool highOperationBits_) external {
+        returnWrongReservedUnits = wrongReservedUnits_;
+        returnHighVersionBits = highVersionBits_;
+        returnHighOperationBits = highOperationBits_;
+    }
+
     /// @dev Called by MockCrossVMBridge. The bridge passes through the EVM caller
     ///      identity; checking it here approximates the Native `info.sender` rule.
     function dispatch(bytes calldata payload, address caller) external returns (bytes memory) {
@@ -77,6 +91,10 @@ contract MockNativeTarget {
             emit Dispatch("finalize", payload, caller);
             return _finalize(body);
         }
+        if (_contains(body, '"timeout_reservation"')) {
+            emit Dispatch("timeout_reservation", payload, caller);
+            return _timeout(body);
+        }
         if (_contains(body, '"release"')) {
             emit Dispatch("release", payload, caller);
             return _release(body);
@@ -85,6 +103,7 @@ contract MockNativeTarget {
     }
 
     function _reserve(string memory body) internal returns (bytes memory) {
+        require(!_contains(body, '","units"'), "malformed reserve json");
         bytes32 jobId = _bytes32Field(body, "job_id");
         bytes32 termsHash = _bytes32Field(body, "terms_hash");
         uint256 units = _uintField(body, "units");
@@ -125,6 +144,16 @@ contract MockNativeTarget {
         return _response(returnWrongOperation ? 9 : 3, jobId, record.termsHash, record.units, 0, capacity - totalReserved);
     }
 
+    function _timeout(string memory body) internal returns (bytes memory) {
+        bytes32 jobId = _bytes32Field(body, "job_id");
+        Record storage record = reservations[jobId];
+        require(record.exists && !record.finalized && !record.released, "reservation not active");
+        record.finalized = true;
+        record.deliveredUnits = 0;
+        totalReserved -= record.units;
+        return _response(returnWrongOperation ? 9 : 4, jobId, record.termsHash, record.units, 0, capacity - totalReserved);
+    }
+
     function _response(uint8 op, bytes32 jobId, bytes32 termsHash, uint256 reserved, uint256 delivered, uint256 available)
         internal
         view
@@ -132,13 +161,14 @@ contract MockNativeTarget {
     {
         return
             abi.encodePacked(
-                uint256(1),
-                uint256(op),
+                uint256(returnHighVersionBits ? 258 : 2),
+                uint256(returnHighOperationBits ? uint256(op) + 256 : op),
                 returnWrongJob ? bytes32(keccak256("wrong-job")) : jobId,
                 returnWrongTerms ? bytes32(keccak256("wrong-terms")) : termsHash,
-                reserved,
+                returnWrongReservedUnits ? reserved + 1 : reserved,
                 delivered,
-                available
+                available,
+                uint256(uint160(providerPayout))
             );
     }
 
