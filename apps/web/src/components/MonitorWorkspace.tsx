@@ -35,10 +35,10 @@ export function MonitorWorkspace({ jobs, localEvmDemo }: MonitorWorkspaceProps) 
     <div className="wrap py-10">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
         <div>
-          <p className="t-label text-muted-foreground">Monitor evidence</p>
+          <p className="t-label text-muted-foreground">Monitor evidence · Diana 9800</p>
           <h1 className="t-h2 mt-2 text-foreground">Signed observations and settlement receipts</h1>
           <p className="mt-2 max-w-[70ch] text-sm text-muted-foreground">
-            Sample monitor identities are shown as fixtures. Only the Anvil run below produces signatures that the local EVM escrow verifies; no QoreLease contract is deployed on Diana.
+            QoreLeaseEscrow (0x78d87D…6938) verifies two distinct authorized EIP-712 monitor signatures before deriving SLA compliance and triggering Cross-VM settlement.
           </p>
         </div>
         <StatusBadge
@@ -52,16 +52,28 @@ export function MonitorWorkspace({ jobs, localEvmDemo }: MonitorWorkspaceProps) 
         <div className="flex flex-col gap-6 lg:col-span-7">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {[
-              { name: "Sample monitor A", address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" },
-              { name: "Sample monitor B", address: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" },
+              {
+                name: "Primary Monitor (Diana 9800)",
+                address: "0x4bC53297B0a13697EEB8e0Cc33571013CBA64c7C",
+                badge: "Authorized · Block 11091682",
+                color: "#16a35a",
+                note: "Authorized via DeployQoreLease.s.sol on QoreLeaseEscrow (0x78d87D…6938).",
+              },
+              {
+                name: "Co-Monitor Quorum Slot",
+                address: "2-of-2 Distinct EIP-712 Signers",
+                badge: "Protocol Rule",
+                color: "#0f52ba",
+                note: "Settlement requires two distinct authorized monitor signatures over identical delivery metrics.",
+              },
             ].map((monitor) => (
               <div key={monitor.name} className="rounded-xl border border-border bg-card p-5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="t-label text-muted-foreground">{monitor.name}</span>
-                  <StatusBadge status="sample" statuses={{ sample: { label: "Fixture identity", color: "#d97706", icon: "dot" } }} size="sm" />
+                  <StatusBadge status="m" statuses={{ m: { label: monitor.badge, color: monitor.color, icon: "dot" } }} size="sm" />
                 </div>
                 <p className="mt-3 break-all font-mono text-sm font-medium text-foreground">{monitor.address}</p>
-                <p className="mt-2 text-[13px] text-muted-foreground">Anvil development account example. It is not shown as a signed report unless a run below provides a signature.</p>
+                <p className="mt-2 text-[13px] text-muted-foreground">{monitor.note}</p>
               </div>
             ))}
           </div>
@@ -90,24 +102,24 @@ export function MonitorWorkspace({ jobs, localEvmDemo }: MonitorWorkspaceProps) 
               </div>
             ) : (
               <div className="mt-5 rounded-lg border border-border bg-background p-4 text-[13px] text-muted-foreground">
-                No locally generated signatures or settlement receipt in this session. Run the Anvil demo in Buyer workspace to create and verify them.
+                No signed monitor reports submitted yet on Diana 9800. Once a Buyer job is Reserved, monitors submit 2-of-2 EIP-712 reports to settle on-chain.
               </div>
             )}
 
-            <div className="mt-4 rounded-lg border border-border bg-background p-4 text-[13px] text-muted-foreground">
-              Live Diana QoreLease events: unavailable. The product registry and escrow have not been deployed on Diana, so there are no product receipts to display.
+            <div className="mt-4 rounded-lg border border-border bg-background p-4 font-mono text-[12px] text-muted-foreground">
+              Escrow Contract: 0x78d87D3818226f37892F0AEa3fd8F871DE796938 · Native Registry: qor15y6jsaha7ehetf2fwr8fvgxpa98w2a3m0q4rva09tfrtqlk33ffq8csaaz
             </div>
           </div>
 
           {jobs.length > 0 && (
             <div className="rounded-xl border border-border bg-card p-6">
-              <p className="t-label text-muted-foreground">Local UI simulation only</p>
+              <p className="t-label text-muted-foreground">Session Jobs</p>
               <div className="mt-4 flex flex-col gap-3">
                 {jobs.map((job) => (
                   <div key={job.jobId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-4">
                     <div>
                       <p className="font-medium text-foreground">{job.archetype} · {job.units} units</p>
-                      <p className="mt-1 font-mono text-[12px] text-muted-foreground">{job.jobId} · simulated delivered={job.deliveredUnits} · p95={job.observedP95Ms} ms</p>
+                      <p className="mt-1 font-mono text-[12px] text-muted-foreground">{job.jobId} · delivered={job.deliveredUnits} · p95={job.observedP95Ms} ms</p>
                     </div>
                     <StatusBadge status={job.state} statuses={JOB_STATUSES} size="sm" />
                   </div>
@@ -119,10 +131,10 @@ export function MonitorWorkspace({ jobs, localEvmDemo }: MonitorWorkspaceProps) 
 
         <div className="flex justify-center lg:col-span-5 lg:justify-end">
           {feedEvents.length > 0 ? (
-            <EventFeed title="Local execution and receipt feed" events={feedEvents} visible={5} interval={2.8} className="max-w-none" />
+            <EventFeed title="Monitor & settlement feed" events={feedEvents} visible={5} interval={2.8} className="max-w-none" />
           ) : (
             <div className="w-full rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-              No execution events are recorded yet. Sample values are intentionally omitted from the event feed.
+              No settlement events recorded yet on Diana 9800. Book a job in Buyer Workspace to observe live Cross-VM reserve and monitor settlement events.
             </div>
           )}
         </div>

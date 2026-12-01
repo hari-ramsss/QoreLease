@@ -2,8 +2,7 @@ export type WorkspaceTab =
   | "overview"
   | "buyer"
   | "provider"
-  | "monitors"
-  | "diana";
+  | "monitors";
 
 export type PriorityMode = "latency" | "capacity" | "price";
 

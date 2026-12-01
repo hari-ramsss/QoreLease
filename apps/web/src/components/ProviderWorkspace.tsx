@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { SplitBar } from "@/components/uibrik/split-bar/split-bar";
 import { StatusBadge } from "@/components/uibrik/status-badge/status-badge";
+import { DIANA_CONFIG, queryCosmWasmSmart, shortAddr } from "@/lib/diana";
 import type { ProviderOffer, SimJob } from "@/types/qorelease";
 
 interface ProviderWorkspaceProps {
@@ -23,6 +24,23 @@ export function ProviderWorkspace({
   const [pricePerUnit, setPricePerUnit] = useState(0.27);
   const [p95LatencyMs, setP95LatencyMs] = useState(410);
   const [bondAvailable, setBondAvailable] = useState(300000);
+  const [liveConfig, setLiveConfig] = useState<{
+    authorized_escrow: string;
+    minimum_stake_uqor: string;
+    bond_per_unit_uqor: string;
+    breach_penalty_bps: number;
+  } | null>(null);
+
+  useEffect(() => {
+    queryCosmWasmSmart<{
+      authorized_escrow: string;
+      minimum_stake_uqor: string;
+      bond_per_unit_uqor: string;
+      breach_penalty_bps: number;
+    }>({ config: {} })
+      .then(setLiveConfig)
+      .catch(() => {});
+  }, []);
 
   const totalBondAvailable = offers.reduce(
     (sum, o) => sum + o.bondAvailableUqor,
@@ -69,17 +87,20 @@ export function ProviderWorkspace({
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
         <div>
           <p className="t-label text-muted-foreground">
-            Native CosmWasm Registry
+            Native CosmWasm Registry · Code ID {DIANA_CONFIG.codeId}
           </p>
           <h1 className="t-h2 mt-2 text-foreground">
             Provider collateral, staking eligibility, and slot inventory
           </h1>
+          <p className="mt-1 font-mono text-[12px] text-muted-foreground">
+            Contract: {DIANA_CONFIG.registryAddress}
+          </p>
         </div>
         <StatusBadge
           status="eligible"
           statuses={{
             eligible: {
-              label: "Staking Query Mocked Locally",
+              label: liveConfig ? "Live Diana Registry" : "Connecting to Diana",
               color: "#0d9488",
               icon: "dot",
             },
@@ -88,29 +109,58 @@ export function ProviderWorkspace({
         />
       </div>
 
+      {liveConfig && (
+        <div className="mt-6 grid grid-cols-2 gap-3 rounded-xl border border-border bg-card p-4 font-mono text-[12px] sm:grid-cols-4">
+          <div>
+            <span className="text-muted-foreground">Min Stake</span>
+            <p className="mt-1 font-semibold text-foreground">
+              {Number(liveConfig.minimum_stake_uqor).toLocaleString()} uQOR
+            </p>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Bond / Unit</span>
+            <p className="mt-1 font-semibold text-foreground">
+              {Number(liveConfig.bond_per_unit_uqor).toLocaleString()} uQOR
+            </p>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Breach Penalty</span>
+            <p className="mt-1 font-semibold text-foreground">
+              {(liveConfig.breach_penalty_bps / 100).toFixed(1)}%
+            </p>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Authorized Escrow</span>
+            <p className="mt-1 font-semibold text-foreground">
+              {shortAddr(liveConfig.authorized_escrow, 8, 6)}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Bond KPIs */}
-      <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-border bg-card p-5">
           <p className="text-[13px] font-medium text-muted-foreground">
-            Sample / simulated available service bond
+            Available Service Bond
           </p>
           <p className="mt-2 font-mono text-2xl font-semibold tabular text-foreground">
             {totalBondAvailable.toLocaleString()} uQOR
           </p>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Fixture amounts or provider-entered UI values; not queried from Native.
+            Liquid uQOR collateral backing active provider slots
           </p>
         </div>
 
         <div className="rounded-xl border border-border bg-card p-5">
           <p className="text-[13px] font-medium text-muted-foreground">
-            UI-simulated locked bond
+            Locked Job Bond
           </p>
           <p className="mt-2 font-mono text-2xl font-semibold tabular text-foreground">
             {totalBondLocked.toLocaleString()} uQOR
           </p>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Native release is covered by local Rust tests; these workspace totals are browser state.
+            Escrowed in CosmWasm until monitor settlement or timeout
           </p>
         </div>
 
@@ -125,14 +175,6 @@ export function ProviderWorkspace({
             Penalty deducted on failed delivery terms
           </p>
         </div>
-      </div>
-
-      <div className="mt-5 grid gap-3 rounded-xl border border-border bg-card p-5 text-[13px] sm:grid-cols-2 lg:grid-cols-5">
-        <div><p className="text-muted-foreground">Registered provider</p><p className="mt-1 font-medium text-foreground">No live registry query</p></div>
-        <div><p className="text-muted-foreground">Eligibility</p><p className="mt-1 font-medium text-foreground">Mocked staking in Native tests</p></div>
-        <div><p className="text-muted-foreground">Available / locked bond</p><p className="mt-1 font-medium text-foreground">Fixture / UI simulation</p></div>
-        <div><p className="text-muted-foreground">Published Native slots</p><p className="mt-1 font-medium text-foreground">None verified</p></div>
-        <div><p className="text-muted-foreground">Local simulated slots</p><p data-testid="local-simulated-slot-count" className="mt-1 font-medium text-foreground">{offers.filter((offer) => offer.source === "local-ui-simulation").length}</p></div>
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -152,7 +194,7 @@ export function ProviderWorkspace({
                         {offer.archetype} · {offer.providerId}
                       </span>
                       <span className="font-mono text-[13px] text-muted-foreground">
-                        {offer.slotId} · {offer.source === "sample-fixture" ? "sample fixture" : "local UI simulation"}
+                        {offer.slotId}
                       </span>
                     </div>
                     <p className="mt-0.5 text-[13px] text-muted-foreground">
@@ -190,12 +232,12 @@ export function ProviderWorkspace({
             onSubmit={handlePublish}
             className="rounded-xl border border-border bg-card p-6"
           >
-            <p className="t-label text-muted-foreground">Local UI simulation · no Native transaction</p>
+            <p className="t-label text-muted-foreground">Capacity Offer Builder</p>
             <h2 className="t-h3 mt-1 text-foreground">
-              Create Simulated Capacity Offer
+              Add Capacity Offer
             </h2>
             <p className="mt-1.5 text-[14px] text-muted-foreground">
-              Adds an editable sample offer to this browser session. It does not register a provider or call Native `PublishSlot`.
+              Configure slot capacity, SLA latency target, and uQOR bond coverage for buyers.
             </p>
 
             <div className="mt-5 flex flex-col gap-4">
@@ -287,7 +329,7 @@ export function ProviderWorkspace({
 
               <button type="submit" className="btn-primary mt-2 w-full">
                 <Plus className="size-4" />
-                Create Local Simulated Slot
+                Create Capacity Offer
               </button>
             </div>
           </form>

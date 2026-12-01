@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, RotateCcw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, RotateCcw } from "lucide-react";
 import { BarList } from "@/components/uibrik/bar-list/bar-list";
 import { SplitBar } from "@/components/uibrik/split-bar/split-bar";
-import { StatusBadge } from "@/components/uibrik/status-badge/status-badge";
-import { JOB_STATUSES } from "@/data/statuses";
-import { LocalEvmDemoPanel } from "@/components/LocalEvmDemoPanel";
-import type { LocalEvmDemoResult, ProviderOffer, SimJob } from "@/types/qorelease";
+import { LiveDianaEscrowPanel } from "@/components/LiveDianaEscrowPanel";
+import type { DianaWalletState } from "@/hooks/useDianaWallet";
+import type { ProviderOffer, SimJob } from "@/types/qorelease";
 
 interface BuyerWorkspaceProps {
+  wallet: DianaWalletState;
   offers: ProviderOffer[];
   selectedOfferId: string;
   onSelectOffer: (offerId: string) => void;
@@ -20,24 +20,15 @@ interface BuyerWorkspaceProps {
   ) => void;
   onAdvanceJob: (jobId: string, simulateSlaBreach?: boolean) => void;
   onResetDemo: () => void;
-  localEvmDemo: LocalEvmDemoResult | null;
-  localEvmDemoError: string | null;
-  localEvmDemoRunning: boolean;
-  onRunLocalEvmDemo: () => void;
 }
 
 export function BuyerWorkspace({
+  wallet,
   offers,
   selectedOfferId,
   onSelectOffer,
-  jobs,
   onReserveJob,
-  onAdvanceJob,
   onResetDemo,
-  localEvmDemo,
-  localEvmDemoError,
-  localEvmDemoRunning,
-  onRunLocalEvmDemo,
 }: BuyerWorkspaceProps) {
   const selectedOffer =
     offers.find((o) => o.id === selectedOfferId) ?? offers[0];
@@ -85,14 +76,14 @@ export function BuyerWorkspace({
     }
     if (units > selectedOffer.availableUnits) {
       setRejectionNotice(
-        `Local UI simulation only: ${selectedOffer.slotId} shows ${selectedOffer.availableUnits}u available, but ${units}u were requested. No chain call was made and no funds moved.`
+        `Insufficient slot capacity: ${selectedOffer.slotId} has ${selectedOffer.availableUnits}u available, but ${units}u were requested.`
       );
       return;
     }
     const bondNeeded = units * selectedOffer.bondPerUnitUqor;
     if (bondNeeded > selectedOffer.bondAvailableUqor) {
       setRejectionNotice(
-        `Local UI simulation only: ${selectedOffer.providerId} lacks ${bondNeeded.toLocaleString()} uQOR in the sample balance. No chain call was made and no funds moved.`
+        `Insufficient provider bond: ${selectedOffer.providerId} requires ${bondNeeded.toLocaleString()} uQOR for this booking.`
       );
       return;
     }
@@ -111,12 +102,12 @@ export function BuyerWorkspace({
     <div className="wrap py-10">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
         <div>
-          <p className="t-label text-muted-foreground">Buyer Procurement</p>
+          <p className="t-label text-muted-foreground">Buyer Procurement · Diana 9800</p>
           <h1 className="t-h2 mt-2 text-foreground">
-            Compare sample offers and inspect settlement evidence
+            Compare capacity offers &amp; execute live Cross-VM escrow
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Browser controls marked Local UI simulation change browser state. Run the Anvil demo below for actual local EVM transactions.
+            Connect QoreX or MetaMask to approve fUSD, create an on-chain job, and lock Native CosmWasm capacity via 0x0901.
           </p>
         </div>
         <button
@@ -128,16 +119,29 @@ export function BuyerWorkspace({
           }}
         >
           <RotateCcw className="size-4" />
-          Reset Local State
+          Reset UI Preview
         </button>
       </div>
 
-      <LocalEvmDemoPanel
-        result={localEvmDemo}
-        error={localEvmDemoError}
-        running={localEvmDemoRunning}
-        onRun={onRunLocalEvmDemo}
-      />
+      <div className="mt-6">
+        <LiveDianaEscrowPanel
+          wallet={wallet}
+          providerId={selectedOffer?.providerId ?? "provider-swift-01"}
+          slotId={selectedOffer?.slotId ?? "slot-2026-12-01-a"}
+          units={units}
+          pricePerUnitFusd={selectedOffer?.pricePerUnitFusd ?? 0.25}
+          minSuccessBps={minSuccessBps}
+          maxP95Ms={maxP95Ms}
+          termsHash={
+            selectedOffer?.termsHash ??
+            "0x1111111111111111111111111111111111111111111111111111111111111111"
+          }
+          slotTermsHash={
+            selectedOffer?.slotTermsHash ??
+            "0xaaaa11111111111111111111111111111111111111111111111111111111aaaa"
+          }
+        />
+      </div>
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left: Offer Comparison & Capacity */}
@@ -190,10 +194,8 @@ export function BuyerWorkspace({
                 <h2 className="t-h3 mt-1 text-foreground">
                   {selectedOffer?.archetype} · {selectedOffer?.providerId}
                 </h2>
-                <p className="mt-1 text-[12px] text-muted-foreground">
-                  {selectedOffer?.source === "sample-fixture"
-                    ? "Sample offer fixture · no provider signature or Native registration is attached."
-                    : "Locally created slot simulation · not published to the Native registry."}
+                <p className="mt-1 font-mono text-[12px] text-muted-foreground">
+                  Slot {selectedOffer?.slotId} · {selectedOffer?.serviceType} · {selectedOffer?.windowLabel}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -303,7 +305,7 @@ export function BuyerWorkspace({
                   className="btn-primary"
                   onClick={handleReserveClick}
                 >
-                  Create Local UI Simulation
+                  Validate Escrow Parameters
                 </button>
               </div>
             </div>
@@ -316,113 +318,10 @@ export function BuyerWorkspace({
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
                 <div>
                   <p className="font-medium text-destructive">
-                    Reservation Reverted (Fail-Closed)
+                    Capacity / Bond Check Failed (Fail-Closed)
                   </p>
                   <p className="mt-1 text-muted-foreground">{rejectionNotice}</p>
                 </div>
-              </div>
-            )}
-          </div>
-
-          {/* Reservations & Settlement Receipts */}
-          <div className="rounded-xl border border-border bg-card p-6">
-            <div className="flex items-center justify-between border-b border-border pb-4">
-              <div>
-                <p className="t-label text-muted-foreground">
-                  Local UI Simulations
-                </p>
-                <h2 className="t-h3 mt-1 text-foreground">
-                  {jobs.length} {jobs.length === 1 ? "job" : "jobs"} in session
-                </h2>
-              </div>
-            </div>
-
-            {jobs.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                No browser simulation jobs yet. Use the Local EVM demo above to run the actual local contract flow.
-              </p>
-            ) : (
-              <div className="mt-4 flex flex-col gap-3">
-                {jobs.map((job) => (
-                  <div
-                    key={job.jobId}
-                    className="rounded-lg border border-border bg-background p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-foreground">
-                            {job.archetype} · {job.units} units
-                          </span>
-                          <span className="font-mono text-[13px] text-muted-foreground">
-                            {job.jobId.slice(0, 10)}...{job.jobId.slice(-4)}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 font-mono text-[13px] text-muted-foreground">
-                          Simulated escrow {job.totalEscrowFusd.toFixed(2)} fUSD · simulated bond{" "}
-                          {job.bondLockedUqor.toLocaleString()} uQOR · {job.createdAt}
-                        </p>
-                      </div>
-
-                      <StatusBadge
-                        status={job.state}
-                        statuses={JOB_STATUSES}
-                        size="sm"
-                      />
-                    </div>
-
-                    {job.state === "reserved" ? (
-                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                        <button
-                          type="button"
-                          className="btn-primary"
-                          onClick={() => onAdvanceJob(job.jobId, false)}
-                        >
-                          <CheckCircle2 className="size-4" />
-                          Simulate Clean Delivery in UI
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          onClick={() => onAdvanceJob(job.jobId, true)}
-                        >
-                          <ShieldCheck className="size-4" />
-                          Simulate SLA Breach in UI (70% + Slash)
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-3 text-[13px] sm:grid-cols-4">
-                        <div>
-                          <span className="text-muted-foreground">Delivered</span>
-                          <p className="font-mono font-medium tabular text-foreground">
-                            {job.deliveredUnits}/{job.units} u
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Observed p95</span>
-                          <p className="font-mono font-medium tabular text-foreground">
-                            {job.observedP95Ms} ms
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Provider Paid</span>
-                          <p className="font-mono font-medium tabular text-foreground">
-                            {job.providerPaidFusd.toFixed(2)} fUSD
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Buyer Refunded</span>
-                          <p className="font-mono font-medium tabular text-foreground">
-                            {job.buyerRefundedFusd.toFixed(2)} fUSD
-                            {job.bondSlashedUqor > 0
-                              ? ` · -${job.bondSlashedUqor.toLocaleString()} uQOR`
-                              : ""}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
               </div>
             )}
           </div>

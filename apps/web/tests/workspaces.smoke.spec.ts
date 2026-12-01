@@ -91,41 +91,21 @@ test.beforeEach(async ({ page }) => {
   }));
 });
 
-test("principal workspaces are reachable and identify their evidence source", async ({ page }) => {
+test("principal workspaces are reachable and wired to Diana 9800", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Reserve AI capacity. Settle on measured delivery." })).toBeVisible();
-  await expect(page.getByText("Rank sample provider offers by buyer priority")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect Wallet" }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Buyer", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Compare sample offers and inspect settlement evidence" })).toBeVisible();
-  await expect(page.getByTestId("local-evm-demo")).toContainText("This is not a Diana transaction");
-  await page.getByRole("button", { name: "Create Local UI Simulation" }).click();
-  await expect(page.getByText("UI Sim · Reserved")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Compare capacity offers & execute live Cross-VM escrow" })).toBeVisible();
+  await expect(page.getByText("Live Diana 9800 Execution")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Validate Escrow Parameters" })).toBeVisible();
 
   await page.getByRole("button", { name: "Provider", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Provider collateral, staking eligibility, and slot inventory" })).toBeVisible();
-  await expect(page.getByText("Published Native slots")).toBeVisible();
-  await page.getByRole("button", { name: "Create Local Simulated Slot" }).click();
-  await expect(page.getByTestId("local-simulated-slot-count")).toHaveText("1");
+  await expect(page.getByRole("button", { name: "Create Capacity Offer" })).toBeVisible();
 
   await page.getByRole("button", { name: "Monitors", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Signed observations and settlement receipts" })).toBeVisible();
-  await expect(page.getByText("Sample monitor A")).toBeVisible();
-  await expect(page.getByText("Live Diana QoreLease events: unavailable.")).toBeVisible();
-
-  await page.getByRole("button", { name: "Diana 9800", exact: true }).first().click();
-  await expect(page.getByRole("heading", { name: "Observed network state and deployment gates" })).toBeVisible();
-  await expect(page.getByText("11048055")).toBeVisible();
-  await expect(page.getByText("Nobody")).toBeVisible();
-  await expect(page.getByText("Proposal #58 · historical staking-probe upload")).toBeVisible();
-});
-
-test("Buyer workspace displays the local EVM execution receipt separately", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Buyer", exact: true }).click();
-  await page.getByRole("button", { name: "Run local EVM demo" }).click();
-  await expect(page.getByText("Provider authorization accepted by local EVM contract")).toBeVisible();
-  await expect(page.getByText("Anvil chain 31337")).toBeVisible();
-  await expect(page.getByText(/Monitor 1 · locally generated EIP-712 signature/)).toBeVisible();
-  await expect(page.getByText(/Settlement receipt/)).toBeVisible();
+  await expect(page.getByText("Primary Monitor (Diana 9800)")).toBeVisible();
 });

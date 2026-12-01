@@ -1,14 +1,13 @@
 import { useState, useSyncExternalStore } from "react";
 import { MotionConfig, motion, AnimatePresence } from "motion/react";
 import {
-  Activity,
   Cpu,
   Layers,
   ShieldCheck,
   ShoppingBag,
 } from "lucide-react";
 import { INITIAL_OFFERS } from "@/data/fixtures";
-import type { LocalEvmDemoResult, ProviderOffer, SimJob, WorkspaceTab } from "@/types/qorelease";
+import type { ProviderOffer, SimJob, WorkspaceTab } from "@/types/qorelease";
 import { HeroSprint } from "@/components/HeroSprint";
 import { CrossVMStage } from "@/components/CrossVMStage";
 import {
@@ -19,16 +18,17 @@ import {
 import { BuyerWorkspace } from "@/components/BuyerWorkspace";
 import { ProviderWorkspace } from "@/components/ProviderWorkspace";
 import { MonitorWorkspace } from "@/components/MonitorWorkspace";
-import { DianaNetworkPanel } from "@/components/DianaNetworkPanel";
+import { QoreLeaseLogo } from "@/components/QoreLeaseLogo";
 import { ThemeSwitch } from "@/components/uibrik/theme-switch/theme-switch";
 import { GrainGradient } from "@/components/uibrik/grain-gradient/grain-gradient";
+import { useDianaWallet } from "@/hooks/useDianaWallet";
+import { shortAddr } from "@/lib/diana";
 
 const TABS: { id: WorkspaceTab; label: string; icon: typeof Layers }[] = [
   { id: "overview", label: "Overview", icon: Layers },
   { id: "buyer", label: "Buyer", icon: ShoppingBag },
   { id: "provider", label: "Provider", icon: Cpu },
   { id: "monitors", label: "Monitors", icon: ShieldCheck },
-  { id: "diana", label: "Diana 9800", icon: Activity },
 ];
 
 const LIGHT_SILK_COLORS = [
@@ -66,15 +66,13 @@ function useIsDarkMode() {
 
 export function App() {
   const isDark = useIsDarkMode();
+  const wallet = useDianaWallet();
   const [tab, setTab] = useState<WorkspaceTab>("overview");
   const [offers, setOffers] = useState<ProviderOffer[]>(INITIAL_OFFERS);
   const [selectedOfferId, setSelectedOfferId] = useState<string>(
     INITIAL_OFFERS[0].id
   );
   const [jobs, setJobs] = useState<SimJob[]>([]);
-  const [localEvmDemo, setLocalEvmDemo] = useState<LocalEvmDemoResult | null>(null);
-  const [localEvmDemoError, setLocalEvmDemoError] = useState<string | null>(null);
-  const [localEvmDemoRunning, setLocalEvmDemoRunning] = useState(false);
 
   const handleSelectOfferFromHero = (offer: ProviderOffer) => {
     setSelectedOfferId(offer.id);
@@ -193,27 +191,6 @@ export function App() {
     setOffers(INITIAL_OFFERS);
     setSelectedOfferId(INITIAL_OFFERS[0].id);
     setJobs([]);
-    setLocalEvmDemo(null);
-    setLocalEvmDemoError(null);
-    setLocalEvmDemo(null);
-    setLocalEvmDemoError(null);
-  };
-
-  const handleRunLocalEvmDemo = async () => {
-    setLocalEvmDemoRunning(true);
-    setLocalEvmDemoError(null);
-    try {
-      const response = await fetch("/api/demo", { method: "POST" });
-      const result = await response.json() as LocalEvmDemoResult | { error?: string };
-      if (!response.ok || !("source" in result)) {
-        throw new Error("error" in result ? result.error ?? "Local EVM demo failed." : "Invalid local demo response.");
-      }
-      setLocalEvmDemo(result);
-    } catch (error) {
-      setLocalEvmDemoError(error instanceof Error ? error.message : "Local EVM demo failed.");
-    } finally {
-      setLocalEvmDemoRunning(false);
-    }
   };
 
   return (
@@ -246,14 +223,9 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleNavigate("overview")}
-                className="flex items-center gap-2.5 text-left cursor-pointer"
+                className="flex items-center text-left cursor-pointer"
               >
-                <span className="grid size-7 place-items-center rounded-md bg-primary font-mono text-sm font-semibold text-primary-foreground">
-                  Q
-                </span>
-                <span className="font-display text-base font-semibold tracking-tight text-foreground">
-                  QoreLease
-                </span>
+                <QoreLeaseLogo size={30} showWordmark />
               </button>
 
               <nav
@@ -287,15 +259,77 @@ export function App() {
                 })}
               </nav>
 
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleNavigate("diana")}
-                  className="hidden h-9 items-center gap-2 rounded-lg border border-border bg-card/85 px-3 font-mono text-[13px] font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-secondary sm:inline-flex cursor-pointer"
+              <div className="flex items-center gap-2">
+                <span
+                  title={
+                    wallet.readiness.allowlisted
+                      ? "CosmWasm registry allowlisted in bridge_allowed_targets"
+                      : "Governance Proposal #63 (bridge_allowed_targets) in voting"
+                  }
+                  className="hidden h-9 items-center gap-2 rounded-lg border border-border bg-card/85 px-3 font-mono text-[12px] font-medium text-foreground backdrop-blur-sm lg:inline-flex"
                 >
-                  <span className="size-2 rounded-full bg-amber-500" />
-                  Diana 9800
-                </button>
+                  <span
+                    className={`size-2 rounded-full ${
+                      wallet.readiness.allowlisted
+                        ? "bg-emerald-500"
+                        : "bg-amber-500"
+                    }`}
+                  />
+                  {wallet.readiness.allowlisted
+                    ? "Bridge Ready"
+                    : "Prop #63 Voting"}
+                </span>
+
+                {wallet.address && (
+                  <span
+                    title={
+                      wallet.evmWindow.open
+                        ? `PQC EVM window open until block ${wallet.evmWindow.expiryHeight ?? ""}`
+                        : "PQC EVM window closed or unavailable"
+                    }
+                    className="hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-card/85 px-2.5 font-mono text-[12px] text-foreground backdrop-blur-sm xl:inline-flex"
+                  >
+                    <span
+                      className={`size-2 rounded-full ${
+                        wallet.evmWindow.open ? "bg-emerald-500" : "bg-amber-500"
+                      }`}
+                    />
+                    {wallet.evmWindow.open ? "PQC Window Open" : "PQC Window"}
+                  </span>
+                )}
+
+                {!wallet.address ? (
+                  <button
+                    type="button"
+                    onClick={wallet.connect}
+                    disabled={wallet.connecting}
+                    className="btn-primary h-9 px-3.5 text-[13px]"
+                  >
+                    {wallet.connecting ? "Connecting…" : "Connect Wallet"}
+                  </button>
+                ) : !wallet.isDianaChain ? (
+                  <button
+                    type="button"
+                    onClick={wallet.switchToDiana}
+                    className="btn-secondary h-9 px-3 text-[13px]"
+                  >
+                    Switch to Diana 9800
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={wallet.refreshBalances}
+                    title={`${wallet.address}\n${wallet.qorAddress}`}
+                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card/85 px-3 font-mono text-[12px] font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-secondary cursor-pointer"
+                  >
+                    <span className="size-2 rounded-full bg-emerald-500" />
+                    <span>{shortAddr(wallet.address)}</span>
+                    <span className="hidden text-muted-foreground sm:inline">
+                      · {wallet.fusdBalance} fUSD
+                    </span>
+                  </button>
+                )}
+
                 <ThemeSwitch size={36} radius={8} reveal="circle" />
               </div>
             </div>
@@ -346,6 +380,7 @@ export function App() {
 
                 {tab === "buyer" && (
                   <BuyerWorkspace
+                    wallet={wallet}
                     offers={offers}
                     selectedOfferId={selectedOfferId}
                     onSelectOffer={setSelectedOfferId}
@@ -353,10 +388,6 @@ export function App() {
                     onReserveJob={handleReserveJob}
                     onAdvanceJob={handleAdvanceJob}
                     onResetDemo={handleResetDemo}
-                    localEvmDemo={localEvmDemo}
-                    localEvmDemoError={localEvmDemoError}
-                    localEvmDemoRunning={localEvmDemoRunning}
-                    onRunLocalEvmDemo={handleRunLocalEvmDemo}
                   />
                 )}
 
@@ -368,9 +399,7 @@ export function App() {
                   />
                 )}
 
-                {tab === "monitors" && <MonitorWorkspace jobs={jobs} localEvmDemo={localEvmDemo} />}
-
-                {tab === "diana" && <DianaNetworkPanel />}
+                {tab === "monitors" && <MonitorWorkspace jobs={jobs} localEvmDemo={null} />}
               </motion.div>
             </AnimatePresence>
           </main>
@@ -381,7 +410,7 @@ export function App() {
                 QoreLease · Cross-VM Capacity Reservation &amp; Verified Settlement
               </span>
               <span className="font-mono">
-                UI simulation · local EVM mock · live Diana reads · no verified product transaction
+                Diana Testnet (9800) · EVM Escrow 0x78d87D…6938 · Native Code 870
               </span>
             </div>
           </footer>

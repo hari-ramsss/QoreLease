@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="ql-evm" x1="4" y1="4" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#4f46e5"/>
+    </linearGradient>
+    <linearGradient id="ql-wasm" x1="12" y1="12" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer EVM VM Frame (forms Q body) -->
+  <rect x="4" y="4" width="20" height="20" rx="5.5" stroke="url(#ql-evm)" stroke-width="3"/>
+  <!-- Interlocking Native CosmWasm Frame (forms L + Cross-VM interlock) -->
+  <path d="M15 11.5V26.5C15 28.433 16.567 30 18.5 30H28.5C30.433 30 32 28.433 32 26.5V16.5C32 14.567 30.433 13 28.5 13H21.5" stroke="url(#ql-wasm)" stroke-width="3" stroke-linecap="round"/>
+  <!-- Cross-VM Bridge Tail / Bolt -->
+  <path d="M18 18L29 29" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M18 18L29 29" stroke="url(#ql-evm)" stroke-width="2.75" stroke-linecap="round"/>
+  <circle cx="18" cy="18" r="2.2" fill="#06b6d4"/>
+</svg>

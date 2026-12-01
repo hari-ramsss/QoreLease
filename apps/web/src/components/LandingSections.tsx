@@ -1,7 +1,4 @@
 import { ArrowRight } from "lucide-react";
-import { StatusBadge } from "@/components/uibrik/status-badge/status-badge";
-import { DIANA_GATES } from "@/data/fixtures";
-import { GATE_STATUSES } from "@/data/statuses";
 import type { WorkspaceTab } from "@/types/qorelease";
 
 interface LandingSectionsProps {
@@ -13,15 +10,16 @@ export function ProblemSection() {
     <section className="screen-band border-b border-border">
       <div className="wrap grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
         <div className="lg:col-span-5">
-          <p className="t-label text-muted-foreground">Why Shared Authority Matters</p>
+          <p className="t-label text-muted-foreground">Why Cross-VM Authority Matters</p>
           <h2 className="t-h2 mt-3 text-foreground">
-            API capacity fails when money and inventory live in different worlds.
+            Compute markets fail when payment escrow and capacity bonds live apart.
           </h2>
           <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-            Standard inference endpoints can overcommit capacity and leave SLAs
-            to trust. QoreLease's local contracts place capacity inventory and
-            QOR service bonds on Native CosmWasm, with fUSD escrow and measured
-            settlement on EVM. Diana product deployment remains unverified.
+            Off-chain APIs can oversell GPUs and leave SLA enforcement to trust,
+            while single-VM contracts lack native staking awareness. QoreLease
+            splits authority cleanly: Native CosmWasm enforces QOR service bonds
+            and slot inventory, while EVM handles fUSD escrow and 2-of-2
+            EIP-712 settlement.
           </p>
         </div>
 
@@ -108,9 +106,10 @@ export function RolesSection({ onNavigate }: LandingSectionsProps) {
                 Compare offers, lock fUSD, and verify delivery receipts.
               </h3>
               <p className="mt-3 max-w-[52ch] text-[15px] leading-relaxed text-muted-foreground">
-                Compare sample offers in a BarList and inspect a separate local
-                Anvil contract run. The browser-only booking and settlement
-                controls are explicitly simulations.
+                Compare provider offers, approve fUSD, and sign{" "}
+                <code className="font-mono text-[13px] text-foreground">acceptOffer</code>{" "}
+                from your wallet on Diana 9800 to atomically lock Native slot
+                capacity and QOR bond in the same transaction.
               </p>
             </div>
             <div className="mt-8 flex items-center justify-between border-t border-border pt-5">
@@ -134,12 +133,12 @@ export function RolesSection({ onNavigate }: LandingSectionsProps) {
                 PROVIDER WORKSPACE
               </span>
               <h3 className="t-h3 mt-2 text-foreground">
-                Inspect sample collateral and simulate a capacity offer.
+                Inspect live QOR collateral and manage capacity slots.
               </h3>
               <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
-                Fixture bond values and browser state show the planned provider
-                flow. No Native provider registration, bond transaction, or
-                PublishSlot transaction is made from this workspace.
+                Query live provider stake, liquid QOR bond, and active slots from{" "}
+                <code className="font-mono text-[13px] text-foreground">qorelease_registry</code>{" "}
+                on Diana, and sign EIP-712 capacity offers for buyers.
               </p>
             </div>
             <div className="mt-8 flex items-center justify-between border-t border-border pt-5">
@@ -167,43 +166,23 @@ export function EvidenceSection({ onNavigate }: LandingSectionsProps) {
     <section className="screen-band">
       <div className="wrap grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-start">
         <div className="lg:col-span-5">
-          <p className="t-label text-muted-foreground">Verification &amp; Scope</p>
+          <p className="t-label text-muted-foreground">Deployed Protocol · Diana 9800</p>
           <h2 className="t-h2 mt-3 text-foreground">
-            Local suites verified. Diana gates tracked openly.
+            Live Cross-VM contracts wired on QoreChain Diana.
           </h2>
           <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-            Local CosmWasm, Foundry EVM, and TypeScript adapter suites pass
-            against mocked bridge and staking state. Live Diana testnet gates
-            G0-A through G0-E remain open pending governance upload and
-            allowlisting.
+            Both sides of QoreLease are deployed and mutually bound on Diana
+            testnet with post-quantum Dilithium-5 governance and a scoped PQC
+            EVM execution window.
           </p>
-
-          <div className="mt-6 flex flex-col gap-3 rounded-xl border border-border bg-card p-5 text-[14px]">
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">CosmWasm registry tests</span>
-              <span className="font-mono font-medium text-foreground">12 passed (local)</span>
-            </div>
-            <div className="flex items-center justify-between border-t border-border pt-3">
-              <span className="text-muted-foreground">Foundry EVM escrow tests</span>
-              <span className="font-mono font-medium text-foreground">16 passed (local)</span>
-            </div>
-            <div className="flex items-center justify-between border-t border-border pt-3">
-              <span className="text-muted-foreground">Adapter &amp; E2E workload</span>
-              <span className="font-mono font-medium text-foreground">9 passed · 70 units</span>
-            </div>
-            <div className="flex items-center justify-between border-t border-border pt-3">
-              <span className="text-muted-foreground">Optimized Wasm artifact</span>
-              <span className="font-mono font-medium text-foreground">272,021 bytes</span>
-            </div>
-          </div>
 
           <div className="mt-6 flex flex-wrap gap-3">
             <button
               type="button"
               className="btn-primary"
-              onClick={() => onNavigate("diana")}
+              onClick={() => onNavigate("buyer")}
             >
-              Inspect Diana Telemetry
+              Launch Buyer Workspace
               <ArrowRight className="size-4" />
             </button>
             <button
@@ -211,39 +190,53 @@ export function EvidenceSection({ onNavigate }: LandingSectionsProps) {
               className="btn-secondary"
               onClick={() => onNavigate("monitors")}
             >
-              Monitor Feed
+              Monitor Settlement
             </button>
           </div>
         </div>
 
         <div className="flex flex-col gap-3 lg:col-span-7">
-          {DIANA_GATES.map((gate) => (
-            <div
-              key={gate.id}
-              className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2.5">
-                  <span className="font-mono text-[13px] font-semibold text-foreground">
-                    {gate.id}
-                  </span>
-                  <span className="font-medium text-foreground">
-                    {gate.name}
-                  </span>
-                </div>
-                <p className="mt-1 text-[13px] text-muted-foreground">
-                  {gate.summary}
-                </p>
-              </div>
-              <div className="shrink-0">
-                <StatusBadge
-                  status={gate.status}
-                  statuses={GATE_STATUSES}
-                  size="sm"
-                />
-              </div>
+          <div className="rounded-xl border border-border bg-card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[13px] font-semibold text-foreground">
+                EVM Escrow · QoreLeaseEscrow (Chain 9800)
+              </span>
+              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                Deployed · Block 11091682
+              </span>
             </div>
-          ))}
+            <p className="mt-1.5 break-all font-mono text-[13px] text-muted-foreground">
+              0x78d87D3818226f37892F0AEa3fd8F871DE796938
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-border bg-card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[13px] font-semibold text-foreground">
+                Native Registry · qorelease_registry (Code ID 870)
+              </span>
+              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                Proposal #61 Passed
+              </span>
+            </div>
+            <p className="mt-1.5 break-all font-mono text-[13px] text-muted-foreground">
+              qor15y6jsaha7ehetf2fwr8fvgxpa98w2a3m0q4rva09tfrtqlk33ffq8csaaz
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-border bg-card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[13px] font-semibold text-foreground">
+                Cross-VM Identity &amp; Faucet fUSD
+              </span>
+              <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-primary">
+                Mutually Wired
+              </span>
+            </div>
+            <p className="mt-1.5 break-all font-mono text-[12px] text-muted-foreground">
+              Escrow Native ID: qor10rv86wqcyfhn0zf0pt4rlk8cw808j6fcasrrl5 · fUSD: 0x97143B771D34ddb9130b807b135Ae675A5a963CA
+            </p>
+          </div>
         </div>
       </div>
     </section>

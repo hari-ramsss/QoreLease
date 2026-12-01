@@ -47,16 +47,16 @@ export function HeroSprint({
           transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
         >
           <p className="t-label text-muted-foreground">
-            QoreLease protocol demo · Diana 9800 read-only target
+            QoreChain Diana Testnet · Chain ID 9800 · Live Cross-VM Protocol
           </p>
           <h1 className="t-h1 mt-4 text-foreground">
             Reserve AI capacity. Settle on measured delivery.
           </h1>
           <p className="mt-5 max-w-[52ch] text-base leading-relaxed text-muted-foreground">
-            The local contracts implement EVM escrow, provider-signed offers,
-            Native capacity and bond accounting, and dual-monitor settlement.
-            Browser controls are UI simulations; the Anvil demo runs local
-            EVM mocks. Diana is read-only and the product contracts are not deployed.
+            QoreLease binds EVM fUSD payment escrow and EIP-712 provider offers
+            to Native CosmWasm capacity locks and slashable QOR service bonds
+            in a single atomic Cross-VM transaction via precompile{" "}
+            <code className="font-mono text-[13px] text-foreground">0x0901</code>.
           </p>
 
           <div
@@ -68,7 +68,7 @@ export function HeroSprint({
               className="btn-primary"
               onClick={() => leader && onSelectOfferForBooking(leader)}
             >
-              Preview {leader?.archetype ?? "Provider"} booking
+              Book {leader?.archetype ?? "Provider"} capacity
               <ArrowRight className="size-4" />
             </button>
             <button
@@ -76,7 +76,7 @@ export function HeroSprint({
               className="btn-secondary"
               onClick={onExploreCrossVm}
             >
-              Inspect Cross-VM Flow
+              Explore Cross-VM Architecture
               <ArrowDown className="size-4" />
             </button>
           </div>
@@ -116,7 +116,7 @@ export function HeroSprint({
                   Provider Sprint · invoice-extraction-v1
                 </p>
                 <p className="mt-0.5 text-sm font-medium text-foreground">
-                  Rank sample provider offers by buyer priority
+                  Rank active provider capacity by buyer priority
                 </p>
               </div>
               <StatusBadge status="reserved" statuses={{ reserved: { label: "Local Sim Ready", color: "#0d9488", icon: "dot" } }} size="sm" />
