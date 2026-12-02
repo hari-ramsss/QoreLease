@@ -16,13 +16,7 @@ import {
 import { encodeFunctionData, parseUnits } from "viem";
 import { INITIAL_OFFERS } from "@/data/fixtures";
 import type { ProviderOffer, SimJob, WorkspaceTab } from "@/types/qorelease";
-import { HeroSprint } from "@/components/HeroSprint";
-import { CrossVMStage } from "@/components/CrossVMStage";
-import {
-  EvidenceSection,
-  ProblemSection,
-  RolesSection,
-} from "@/components/LandingSections";
+import { OverviewStage } from "@/components/OverviewStage";
 import { BuyerWorkspace } from "@/components/BuyerWorkspace";
 import { ProviderWorkspace } from "@/components/ProviderWorkspace";
 import { MonitorWorkspace } from "@/components/MonitorWorkspace";
@@ -268,8 +262,10 @@ export function App() {
   };
 
   const handleExploreCrossVm = () => {
-    const el = document.getElementById("cross-vm-stage");
-    el?.scrollIntoView({ behavior: "smooth" });
+    const el = document.getElementById("overview-architecture");
+    if (!el) return;
+    const top = Math.max(0, window.scrollY + el.getBoundingClientRect().top - 120);
+    window.scrollTo({ top, behavior: "smooth" });
   };
 
   const handleNavigate = (nextTab: WorkspaceTab) => {
@@ -713,17 +709,12 @@ export function App() {
                 transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
               >
                 {tab === "overview" && (
-                  <>
-                    <HeroSprint
-                      offers={offers}
-                      onSelectOfferForBooking={handleSelectOfferFromHero}
-                      onExploreCrossVm={handleExploreCrossVm}
-                    />
-                    <ProblemSection />
-                    <CrossVMStage />
-                    <RolesSection onNavigate={handleNavigate} />
-                    <EvidenceSection onNavigate={handleNavigate} />
-                  </>
+                  <OverviewStage
+                    offers={offers}
+                    onSelectOfferForBooking={handleSelectOfferFromHero}
+                    onExploreCrossVm={handleExploreCrossVm}
+                    onNavigate={handleNavigate}
+                  />
                 )}
 
                 {tab === "buyer" && (
