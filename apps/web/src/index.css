@@ -235,3 +235,17 @@
 .tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* Scoped Overview presentation overrides (leaves Buyer, Provider, Settlement untouched) */
+.overview-stage .screen-band {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+  display: block;
+}
+
+.overview-stage .wrap {
+  max-width: none;
+  padding-inline: 0;
+}

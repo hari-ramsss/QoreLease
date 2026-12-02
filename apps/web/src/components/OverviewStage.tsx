@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { OnThisPage, type Section } from "@/components/uibrik/on-this-page/on-this-page";
 import { HeroSprint } from "@/components/HeroSprint";
@@ -32,40 +32,8 @@ export function OverviewStage({
   const [activeIdx, setActiveIdx] = useState(0);
   const reduceMotion = useReducedMotion();
 
-  useEffect(() => {
-    let raf = 0;
-
-    const computeActive = () => {
-      raf = 0;
-      const atBottom =
-        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-      if (atBottom) {
-        setActiveIdx(OVERVIEW_SECTIONS.length - 1);
-        return;
-      }
-      let next = 0;
-      for (let i = 0; i < OVERVIEW_SECTIONS.length; i++) {
-        const el = document.getElementById(OVERVIEW_SECTIONS[i].id);
-        if (!el) continue;
-        if (el.getBoundingClientRect().top <= SCROLL_OFFSET) {
-          next = i;
-        }
-      }
-      setActiveIdx(next);
-    };
-
-    const onScrollOrResize = () => {
-      if (!raf) raf = window.requestAnimationFrame(computeActive);
-    };
-
-    computeActive();
-    window.addEventListener("scroll", onScrollOrResize, { passive: true });
-    window.addEventListener("resize", onScrollOrResize, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScrollOrResize);
-      window.removeEventListener("resize", onScrollOrResize);
-      if (raf) window.cancelAnimationFrame(raf);
-    };
+  const handleActiveChange = useCallback((index: number) => {
+    setActiveIdx(index);
   }, []);
 
   const jumpToSection = useCallback(
@@ -82,7 +50,7 @@ export function OverviewStage({
 
   return (
     <div className="relative">
-      {/* Mobile / Small-Tablet Compact Section Bar */}
+      {/* Mobile Compact Section Bar */}
       <nav
         aria-label="Overview sections"
         className="sticky top-[57px] z-20 flex items-center gap-1.5 overflow-x-auto border-b border-border/60 bg-background/75 px-4 py-2.5 backdrop-blur-md md:hidden"
@@ -107,29 +75,30 @@ export function OverviewStage({
         })}
       </nav>
 
-      {/* Pinned Two-Column Presentation Stage */}
-      <div className="sticky top-[64px] z-10 flex min-h-[calc(100svh-64px)] items-center py-6 md:py-8">
-        <div className="wrap flex w-full items-center gap-8 lg:gap-12">
-          {/* Left Column (22-26%): Integrated Uibrik OnThisPage */}
+      {/* Pinned Two-Column Presentation Stage: <=200px nav + 24px gap + ~896px content */}
+      <div className="sticky top-[64px] z-10 flex min-h-[calc(100svh-64px)] items-center py-3 md:py-4">
+        <div className="wrap grid w-full grid-cols-1 items-center md:grid-cols-[172px_minmax(0,1fr)] md:gap-5 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-6">
+          {/* Left Column (Quiet Orientation Rail, <=20% width) */}
           <aside
-            aria-label="On this page"
-            className="hidden w-[210px] shrink-0 md:block lg:w-[240px]"
+            aria-label="Overview navigation"
+            className="hidden md:block"
           >
             <OnThisPage
               sections={OVERVIEW_SECTIONS}
               label="On this page"
+              showLabel={false}
               offset={SCROLL_OFFSET}
+              onActiveChange={handleActiveChange}
             />
-            <div className="mt-6 flex items-center gap-2 pl-5 font-mono text-[11px] tracking-wider text-muted-foreground">
+            <div className="mt-5 flex items-center gap-1.5 pl-5 font-mono text-[11px] tracking-wider text-muted-foreground">
               <span>0{activeIdx + 1}</span>
               <span>/</span>
               <span>0{OVERVIEW_SECTIONS.length}</span>
-              <span className="ml-1 truncate opacity-75">· Scroll to advance</span>
             </div>
           </aside>
 
-          {/* Right Column (74-78%): Animated Content Presentation Stage */}
-          <div className="min-w-0 flex-1 [&_.screen-band]:border-b-0 [&_.screen-band]:py-2 [&_.wrap]:px-0">
+          {/* Right Column (Presentation Canvas, ~80% width) */}
+          <div className="overview-stage min-w-0">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={activeSection.id}
@@ -143,22 +112,27 @@ export function OverviewStage({
               >
                 {activeIdx === 0 && (
                   <HeroSprint
+                    variant="presentation"
                     offers={offers}
                     onSelectOfferForBooking={onSelectOfferForBooking}
                     onExploreCrossVm={onExploreCrossVm}
                   />
                 )}
-                {activeIdx === 1 && <ProblemSection />}
-                {activeIdx === 2 && <CrossVMStage />}
-                {activeIdx === 3 && <RolesSection onNavigate={onNavigate} />}
-                {activeIdx === 4 && <EvidenceSection onNavigate={onNavigate} />}
+                {activeIdx === 1 && <ProblemSection variant="presentation" />}
+                {activeIdx === 2 && <CrossVMStage variant="presentation" />}
+                {activeIdx === 3 && (
+                  <RolesSection variant="presentation" onNavigate={onNavigate} />
+                )}
+                {activeIdx === 4 && (
+                  <EvidenceSection variant="presentation" onNavigate={onNavigate} />
+                )}
               </motion.div>
             </AnimatePresence>
           </div>
         </div>
       </div>
 
-      {/* Scroll Progression Sentinel Track (drives window scroll + OnThisPage + activeIdx) */}
+      {/* Scroll Progression Sentinel Track (single source of truth for OnThisPage + activeIdx) */}
       <div
         aria-hidden
         className="pointer-events-none relative -mt-[calc(100svh-64px)] select-none"

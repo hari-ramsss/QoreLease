@@ -223,6 +223,8 @@ export type OnThisPageProps = {
   maxSubsections?: number;
   lineWidth?: number;
   dotSize?: number;
+  showLabel?: boolean;
+  onActiveChange?: (index: number, item: Item) => void;
   className?: string;
 };
 
@@ -242,6 +244,8 @@ export function OnThisPage({
   maxSubsections = 5,
   lineWidth = 2,
   dotSize = 8,
+  showLabel = true,
+  onActiveChange,
   className,
 }: OnThisPageProps) {
   const ITEM = rowHeight;
@@ -255,6 +259,10 @@ export function OnThisPage({
   // While a click is travelling, the destination decides which group is open, so
   // the sections passed on the way don't unfold and fold again.
   const focus = target ?? active;
+  useEffect(() => {
+    const item = items[focus];
+    if (item) onActiveChange?.(focus, item);
+  }, [focus, items, onActiveChange]);
   const ancestor = items[focus]?.depth === 1 ? items[focus].parent : -1;
   const branch = items[focus]?.depth === 0 ? focus : (items[focus]?.parent ?? -1);
 
@@ -446,8 +454,12 @@ export function OnThisPage({
   }, [jumps]);
 
   return (
-    <nav aria-label={label} className={cn("w-44", className)}>
-      <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-400 dark:text-neutral-600">{label}</p>
+    <nav aria-label={label} className={cn("w-full max-w-[200px]", className)}>
+      {showLabel && (
+        <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-400 dark:text-neutral-600">
+          {label}
+        </p>
+      )}
       <div className="relative">
         {/* Track, then the same path darkening from the track colour to black, clipped down to the dot. */}
         <motion.svg

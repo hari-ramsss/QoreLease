@@ -90,9 +90,173 @@ const TRACE_STEPS: TraceStep[] = [
   },
 ];
 
-export function CrossVMStage() {
+export function CrossVMStage({
+  variant = "full",
+}: {
+  variant?: "full" | "presentation";
+} = {}) {
   const [activeIdx, setActiveIdx] = useState(1);
   const current = TRACE_STEPS[activeIdx];
+
+  if (variant === "presentation") {
+    return (
+      <section className="flex flex-col gap-4">
+        <div>
+          <p className="t-label text-muted-foreground">Dual-VM Execution Scene</p>
+          <h2 className="mt-1 font-display text-[clamp(1.6rem,2.3vw,2.15rem)] font-semibold leading-[1.12] tracking-[-0.025em] text-foreground">
+            One transaction spans EVM escrow and Native capacity.
+          </h2>
+          <p className="mt-1.5 max-w-[74ch] text-[14px] text-muted-foreground">
+            Protocol sequence and reference values. Local Rust tests, local EVM mocks, and live Diana reads are separate evidence; this stage itself is an explanation, not a transaction.
+          </p>
+        </div>
+
+        {/* Horizontal 4-step selector bar (no nested sticky) */}
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {TRACE_STEPS.map((step, idx) => {
+            const active = idx === activeIdx;
+            return (
+              <button
+                key={step.id}
+                type="button"
+                onClick={() => setActiveIdx(idx)}
+                className={`flex flex-col gap-1 rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                  active
+                    ? "border-primary bg-card shadow-xs"
+                    : "border-border bg-background/60 hover:bg-card"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`font-mono text-[12px] font-semibold tabular ${
+                      active ? "text-primary" : "text-muted-foreground"
+                    }`}
+                  >
+                    STEP {step.number}
+                  </span>
+                  {active && <ArrowRight className="size-3.5 shrink-0 text-primary" />}
+                </div>
+                <span className="text-[13px] font-medium leading-snug text-foreground">
+                  {step.title}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Full-width Architecture Detail Stage */}
+        <div className="rounded-xl border border-border bg-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
+            <div>
+              <span className="font-mono text-[12px] text-muted-foreground">
+                STEP {current.number} · {current.bridgeNote}
+              </span>
+              <h3 className="t-h3 mt-0.5 text-foreground">{current.title}</h3>
+            </div>
+            <StatusBadge status={current.status} statuses={JOB_STATUSES} size="md" />
+          </div>
+
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={current.id}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+              className="mt-4 flex flex-col gap-3.5"
+            >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-lg border border-border bg-background p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="t-label text-muted-foreground">
+                      EVM lane · Diana target 9800
+                    </span>
+                    <span className="font-mono text-[12px] text-primary">
+                      QoreLeaseEscrow
+                    </span>
+                  </div>
+                  <p className="mt-2 font-mono text-[13px] leading-relaxed text-foreground break-all">
+                    {current.evmAction}
+                  </p>
+                  <p className="mt-2.5 border-t border-border pt-2 text-[13px] text-muted-foreground">
+                    {current.evmState}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-border bg-background p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="t-label text-muted-foreground">
+                      Native Lane · CosmWasm
+                    </span>
+                    <span className="font-mono text-[12px] text-chart-2">
+                      qorelease-registry
+                    </span>
+                  </div>
+                  <p className="mt-2 font-mono text-[13px] leading-relaxed text-foreground break-all">
+                    {current.nativeAction}
+                  </p>
+                  <p className="mt-2.5 border-t border-border pt-2 text-[13px] text-muted-foreground">
+                    {current.nativeState}
+                  </p>
+                </div>
+              </div>
+
+              <SplitBar
+                title="Reference Slot Capacity (100 units)"
+                total={100}
+                showList={false}
+                className="max-w-none"
+                items={[
+                  {
+                    label: "Reserved (Job #1)",
+                    value: current.capacityBooked,
+                    color: "var(--chart-1)",
+                  },
+                  ...(current.capacityRejected > 0
+                    ? [
+                        {
+                          label: "Rejected Overbook",
+                          value: 0,
+                          color: "var(--destructive)",
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-4 py-2.5 text-[13px]">
+                <div className="flex items-center gap-2 text-foreground">
+                  {current.status === "rolled_back" ? (
+                    <ShieldAlert className="size-4 text-destructive" />
+                  ) : current.status === "settled" ? (
+                    <CheckCircle2 className="size-4 text-chart-2" />
+                  ) : (
+                    <RotateCcw className="size-4 text-primary" />
+                  )}
+                  <span>
+                    Escrow:{" "}
+                    <strong className="font-mono tabular">
+                      {current.escrowFusd.toFixed(2)} fUSD
+                    </strong>
+                    {" · "}
+                    Locked Bond:{" "}
+                    <strong className="font-mono tabular">
+                      {current.bondLockedUqor.toLocaleString()} uQOR
+                    </strong>
+                  </span>
+                </div>
+                <span className="font-mono text-muted-foreground">
+                  {current.capacityRejected > 0
+                    ? "50u request reverted"
+                    : `${100 - current.capacityBooked}u available`}
+                </span>
+              </div>
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section id="cross-vm-stage" className="screen-band border-b border-border">
