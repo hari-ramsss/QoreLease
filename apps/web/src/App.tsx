@@ -384,17 +384,6 @@ export function App() {
     setSelectedOfferId(newOffer.id);
   };
 
-  const handleResetDemo = () => {
-    setOffers(INITIAL_OFFERS);
-    setSelectedOfferId(INITIAL_OFFERS[0].id);
-    setJobs([]);
-    setPreSignedOffers({});
-    try {
-      localStorage.removeItem("qorelease.customOffers");
-      localStorage.removeItem("qorelease.preSignedOffers");
-    } catch {}
-  };
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative min-h-screen text-foreground">
@@ -746,7 +735,6 @@ export function App() {
                     jobs={jobs}
                     onReserveJob={handleReserveJob}
                     onAdvanceJob={handleAdvanceJob}
-                    onResetDemo={handleResetDemo}
                     preSignedOffers={preSignedOffers}
                     onGoToSettlement={() => setTab("monitors")}
                   />

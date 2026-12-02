@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, RotateCcw } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { BarList } from "@/components/uibrik/bar-list/bar-list";
 import { SplitBar } from "@/components/uibrik/split-bar/split-bar";
 import { LiveDianaEscrowPanel } from "@/components/LiveDianaEscrowPanel";
@@ -20,7 +20,6 @@ interface BuyerWorkspaceProps {
     maxP95Ms: number
   ) => void;
   onAdvanceJob: (jobId: string, simulateSlaBreach?: boolean) => void;
-  onResetDemo: () => void;
   preSignedOffers?: Record<string, SignedProviderOfferPayload>;
   onGoToSettlement?: () => void;
 }
@@ -31,7 +30,6 @@ export function BuyerWorkspace({
   selectedOfferId,
   onSelectOffer,
   onReserveJob,
-  onResetDemo,
   preSignedOffers,
   onGoToSettlement,
 }: BuyerWorkspaceProps) {
@@ -115,17 +113,6 @@ export function BuyerWorkspace({
             Connect QoreX or MetaMask to approve fUSD, create an on-chain job, and lock Native CosmWasm capacity via 0x0901.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => {
-            setRejectionNotice(null);
-            onResetDemo();
-          }}
-        >
-          <RotateCcw className="size-4" />
-          Reset UI Preview
-        </button>
       </div>
 
       {/* Step 1: Marketplace Listings */}
