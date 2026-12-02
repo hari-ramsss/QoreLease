@@ -1,29 +1,60 @@
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { CheckCircle2, Plus } from "lucide-react";
+import { hashTypedData, parseUnits } from "viem";
 import { SplitBar } from "@/components/uibrik/split-bar/split-bar";
 import { StatusBadge } from "@/components/uibrik/status-badge/status-badge";
-import { DIANA_CONFIG, queryCosmWasmSmart, shortAddr } from "@/lib/diana";
+import type { DianaWalletState } from "@/hooks/useDianaWallet";
+import { DIANA_CONFIG, evmRpcCall, queryCosmWasmSmart, shortAddr } from "@/lib/diana";
+import {
+  PROVIDER_OFFER_DOMAIN,
+  PROVIDER_OFFER_TYPES,
+  type SignedProviderOfferPayload,
+} from "@/lib/escrowAbi";
+import {
+  broadcastQoreXNative,
+  encodeMsgDelegate,
+  encodeMsgExecuteContract,
+  getQoreXNative,
+} from "@/lib/qorexNative";
 import type { ProviderOffer, SimJob } from "@/types/qorelease";
 
 interface ProviderWorkspaceProps {
+  wallet: DianaWalletState;
+  nativeAddr: string | null;
+  onConnectNative: () => Promise<string | null>;
   offers: ProviderOffer[];
   jobs: SimJob[];
   onPublishSlot: (offer: ProviderOffer) => void;
+  preSignedOffers?: Record<string, SignedProviderOfferPayload>;
+  onSignProviderOffer?: (
+    providerId: string,
+    payload: SignedProviderOfferPayload
+  ) => void;
 }
 
 export function ProviderWorkspace({
+  wallet,
+  nativeAddr,
+  onConnectNative,
   offers,
   jobs,
   onPublishSlot,
+  preSignedOffers,
+  onSignProviderOffer,
 }: ProviderWorkspaceProps) {
-  const [providerId, setProviderId] = useState("provider-edge-04");
-  const [slotId, setSlotId] = useState(
-    `slot-2026-12-01-${String.fromCharCode(97 + offers.length)}`
-  );
-  const [totalUnits, setTotalUnits] = useState(200);
-  const [pricePerUnit, setPricePerUnit] = useState(0.27);
-  const [p95LatencyMs, setP95LatencyMs] = useState(410);
-  const [bondAvailable, setBondAvailable] = useState(300000);
+  const [signingProviderId, setSigningProviderId] = useState<string | null>(null);
+  const [signError, setSignError] = useState<string | null>(null);
+  const [nativeBusy, setNativeBusy] = useState<string | null>(null);
+  const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>({});
+  const [nativeTxHash, setNativeTxHash] = useState<string | null>(null);
+  const [nativeError, setNativeError] = useState<string | null>(null);
+  const [publishNotice, setPublishNotice] = useState<string | null>(null);
+  const [providerId, setProviderId] = useState("provider-atlas-02");
+  const [slotId, setSlotId] = useState("slot-2026-12-02-b");
+  const [totalUnits, setTotalUnits] = useState(50);
+  const [pricePerUnit, setPricePerUnit] = useState(0.29);
+  const [p95LatencyMs, setP95LatencyMs] = useState(610);
+  const [bondAvailable, setBondAvailable] = useState(5000000);
   const [liveConfig, setLiveConfig] = useState<{
     authorized_escrow: string;
     minimum_stake_uqor: string;
@@ -71,33 +102,169 @@ export function ProviderWorkspace({
 
   const handlePublish = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!providerId.trim() || !slotId.trim() || totalUnits <= 0) return;
+    const pid = providerId.trim();
+    const sid = slotId.trim();
+    if (!pid || !sid || totalUnits <= 0) return;
+
+    if (offers.some((o) => o.providerId === pid && o.slotId === sid)) {
+      setPublishNotice(`${pid} · ${sid} is already in the marketplace.`);
+      return;
+    }
 
     const newOffer: ProviderOffer = {
       id: `offer-${Date.now()}`,
       source: "local-ui-simulation",
       archetype: "Atlas",
-      tagline: "Published local capacity slot",
-      providerId: providerId.trim(),
-      slotId: slotId.trim(),
+      tagline: "Published on-chain capacity slot",
+      providerId: pid,
+      slotId: sid,
       serviceType: "invoice-extraction-v1",
       pricePerUnitFusd: Number(pricePerUnit),
       availableUnits: totalUnits,
       totalUnits,
       p95LatencyMs,
       successRateBps: 9900,
-      windowLabel: "15m window · custom",
+      windowLabel: "24h window · live",
       bondAvailableUqor: bondAvailable,
-      bondPerUnitUqor: 1000,
+      bondPerUnitUqor: 100000,
       termsHash:
         "0x4444444444444444444444444444444444444444444444444444444444444444",
       slotTermsHash:
-        "0xdddd44444444444444444444444444444444444444444444444444444444dddd",
+        "0xbbbb22222222222222222222222222222222222222222222222222222222bbbb",
       accent: "#0d9488",
     };
 
     onPublishSlot(newOffer);
-    setSlotId(`slot-2026-12-01-${String.fromCharCode(98 + offers.length)}`);
+    setPublishNotice(`Added ${pid} · ${sid} to the marketplace. Sign EIP-712 Quote on the left card.`);
+  };
+
+  const handleSignOfferForProvider = async (offer: ProviderOffer) => {
+    if (!wallet.address || !window.ethereum) {
+      setSignError("Connect the Provider wallet first.");
+      return;
+    }
+    setSigningProviderId(offer.providerId);
+    setSignError(null);
+    try {
+      if (!wallet.isDianaChain) await wallet.switchToDiana();
+      const now = BigInt(Math.floor(Date.now() / 1000));
+      let startTime = now - 30n;
+      let endTime = now + 3600n;
+      let resolvedSlotTerms = (offer.slotTermsHash.startsWith("0x")
+        ? offer.slotTermsHash
+        : `0x${offer.slotTermsHash}`) as `0x${string}`;
+      try {
+        const slotResp = await queryCosmWasmSmart<{
+          slot: { start_time: number; end_time: number; terms_hash: string };
+        }>({ slot: { provider_id: offer.providerId, slot_id: offer.slotId } });
+        if (slotResp?.slot) {
+          startTime = BigInt(slotResp.slot.start_time);
+          endTime = BigInt(slotResp.slot.end_time);
+          resolvedSlotTerms = (slotResp.slot.terms_hash.startsWith("0x")
+            ? slotResp.slot.terms_hash
+            : `0x${slotResp.slot.terms_hash}`) as `0x${string}`;
+        }
+      } catch {
+        // Fallback if slot is not yet published on CosmWasm
+      }
+      const signedStruct = {
+        providerId: offer.providerId,
+        slotId: offer.slotId,
+        providerPayout: wallet.address as `0x${string}`,
+        pricePerUnit: parseUnits(offer.pricePerUnitFusd.toFixed(6), 6),
+        maxUnits: Math.max(offer.availableUnits, 1),
+        termsHash: (offer.termsHash.startsWith("0x")
+          ? offer.termsHash
+          : `0x${offer.termsHash}`) as `0x${string}`,
+        slotTermsHash: resolvedSlotTerms,
+        startTime,
+        endTime,
+        minSuccessBps: offer.successRateBps,
+        maxP95LatencyMs: offer.p95LatencyMs,
+        expiration: now + 3600n,
+        nonce: BigInt(Date.now()),
+      };
+      const typedData = {
+        types: {
+          EIP712Domain: [
+            { name: "name", type: "string" },
+            { name: "version", type: "string" },
+            { name: "chainId", type: "uint256" },
+            { name: "verifyingContract", type: "address" },
+          ],
+          ...PROVIDER_OFFER_TYPES,
+        },
+        primaryType: "ProviderOffer",
+        domain: { ...PROVIDER_OFFER_DOMAIN, chainId: DIANA_CONFIG.chainId },
+        message: {
+          ...signedStruct,
+          pricePerUnit: signedStruct.pricePerUnit.toString(),
+          startTime: signedStruct.startTime.toString(),
+          endTime: signedStruct.endTime.toString(),
+          expiration: signedStruct.expiration.toString(),
+          nonce: signedStruct.nonce.toString(),
+        },
+      };
+      const signature = (await window.ethereum.request({
+        method: "eth_signTypedData_v4",
+        params: [wallet.address, JSON.stringify(typedData)],
+      })) as `0x${string}`;
+      const digest = hashTypedData({
+        domain: { ...PROVIDER_OFFER_DOMAIN, chainId: DIANA_CONFIG.chainId },
+        types: PROVIDER_OFFER_TYPES,
+        primaryType: "ProviderOffer",
+        message: signedStruct,
+      });
+      const r = signature.slice(2, 66);
+      const s = signature.slice(66, 130);
+      const v = signature.slice(130, 132).padStart(64, "0");
+      const recoveredHex = await evmRpcCall<string>("eth_call", [
+        { to: "0x0000000000000000000000000000000000000001", data: `${digest}${v}${r}${s}` },
+        "latest",
+      ]);
+      const expectedTail = wallet.address.toLowerCase().replace(/^0x/, "");
+      if (!recoveredHex || !recoveredHex.toLowerCase().endsWith(expectedTail)) {
+        throw new Error(
+          `Diana ecrecover (0x01) returned ${recoveredHex || "0x"} instead of ${shortAddr(wallet.address)}. Click Sign EIP-712 Quote again to retry with a fresh nonce.`
+        );
+      }
+      onSignProviderOffer?.(`${offer.providerId}:${offer.slotId}`, {
+        offer: signedStruct,
+        signature,
+      });
+    } catch (err) {
+      setSignError(err instanceof Error ? err.message : "Failed to sign offer.");
+    } finally {
+      setSigningProviderId(null);
+    }
+  };
+
+  const runNativeStep = async (
+    step: string,
+    buildMsg: (sender: string) => { typeUrl: string; value: Uint8Array },
+    gas = "1000000",
+    feeUqor = "110000"
+  ) => {
+    setNativeBusy(step);
+    setNativeError(null);
+    try {
+      const sender = nativeAddr ?? (await onConnectNative());
+      if (!sender) {
+        setNativeError("Connect QoreX Native in the top navbar first.");
+        return;
+      }
+      const hash = await broadcastQoreXNative({
+        messages: [buildMsg(sender)],
+        gas,
+        feeUqor,
+      });
+      setNativeTxHash(hash);
+      setCompletedSteps((prev) => ({ ...prev, [step]: true }));
+    } catch (err) {
+      setNativeError(err instanceof Error ? err.message : `${step} failed.`);
+    } finally {
+      setNativeBusy(null);
+    }
   };
 
   return (
@@ -239,9 +406,42 @@ export function ProviderWorkspace({
                     },
                   ]}
                 />
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                  {(() => {
+                    const signed =
+                      preSignedOffers?.[`${offer.providerId}:${offer.slotId}`] ??
+                      preSignedOffers?.[offer.providerId];
+                    return (
+                      <>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {signed
+                            ? `Signed EIP-712 quote (${shortAddr(signed.offer.providerPayout)}) · Ready in Buyer`
+                            : "Sign quote as Provider wallet, then switch to Buyer wallet"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleSignOfferForProvider(offer)}
+                          disabled={signingProviderId !== null}
+                          className="btn-secondary h-8 px-3 text-[12px]"
+                        >
+                          {signed && <CheckCircle2 className="size-3.5 text-emerald-500" />}
+                          {signingProviderId === offer.providerId
+                            ? "Signing…"
+                            : signed
+                              ? "Re-sign EIP-712 Quote"
+                              : "Sign EIP-712 Quote"}
+                        </button>
+                      </>
+                    );
+                  })()}
+                </div>
               </div>
             );
           })}
+          {signError && (
+            <p className="font-mono text-[12px] text-destructive">{signError}</p>
+          )}
         </div>
 
         {/* Right: Publish Capacity Slot */}
@@ -345,10 +545,156 @@ export function ProviderWorkspace({
                 </label>
               </div>
 
-              <button type="submit" className="btn-primary mt-2 w-full">
+              <div className="mt-4 border-t border-border pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="t-label text-primary">
+                    Step 2 · Publish On-Chain (QoreX PQC)
+                  </p>
+                  {nativeAddr ? (
+                    <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                      {shortAddr(nativeAddr, 8, 5)}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onConnectNative}
+                      disabled={!getQoreXNative()}
+                      className="font-mono text-[11px] font-medium text-primary hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {getQoreXNative() ? "Connect QoreX PQC" : "QoreX Native unavailable"}
+                    </button>
+                  )}
+                </div>
+                <p className="mt-1 text-[12px] text-muted-foreground">
+                  Run 1 → 4 in order with your Provider QoreX account, then add the offer below.
+                </p>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={nativeBusy !== null || !getQoreXNative()}
+                    onClick={() =>
+                      runNativeStep(
+                        "delegate",
+                        (sender) => ({
+                          typeUrl: "/cosmos.staking.v1beta1.MsgDelegate",
+                          value: encodeMsgDelegate({
+                            delegatorAddress: sender,
+                            validatorAddress: "qorvaloper1gyvjym2qmf4fckpn68ehkwj9yr30eelpuxdx0y",
+                            denom: "uqor",
+                            amount: "1100000",
+                          }),
+                        }),
+                        "300000",
+                        "35000"
+                      )
+                    }
+                    className="btn-secondary h-9 justify-between px-2.5 text-[12px] disabled:opacity-50"
+                  >
+                    <span>{nativeBusy === "delegate" ? "Delegating…" : "1. Delegate 1.1 QOR"}</span>
+                    {completedSteps.delegate && <CheckCircle2 className="size-3.5 text-emerald-500" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={nativeBusy !== null || !getQoreXNative()}
+                    onClick={() =>
+                      runNativeStep("register", (sender) => ({
+                        typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
+                        value: encodeMsgExecuteContract({
+                          sender,
+                          contract: DIANA_CONFIG.registryAddress,
+                          msg: {
+                            register_provider: {
+                              provider_id: providerId.trim(),
+                              service_profile: "gpu-inference-v1",
+                              endpoint_manifest_hash:
+                                "0x2222222222222222222222222222222222222222222222222222222222222222",
+                              evm_payout_address:
+                                wallet.address ?? "0x4bC53297B0a13697EEB8e0Cc33571013CBA64c7C",
+                            },
+                          },
+                        }),
+                      }))
+                    }
+                    className="btn-secondary h-9 justify-between px-2.5 text-[12px] disabled:opacity-50"
+                  >
+                    <span>{nativeBusy === "register" ? "Registering…" : "2. Register Provider"}</span>
+                    {completedSteps.register && <CheckCircle2 className="size-3.5 text-emerald-500" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={nativeBusy !== null || !getQoreXNative()}
+                    onClick={() =>
+                      runNativeStep("bond", (sender) => ({
+                        typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
+                        value: encodeMsgExecuteContract({
+                          sender,
+                          contract: DIANA_CONFIG.registryAddress,
+                          msg: { deposit_bond: {} },
+                          funds: [{ denom: "uqor", amount: String(bondAvailable) }],
+                        }),
+                      }))
+                    }
+                    className="btn-secondary h-9 justify-between px-2.5 text-[12px] disabled:opacity-50"
+                  >
+                    <span>{nativeBusy === "bond" ? "Depositing…" : "3. Deposit Bond"}</span>
+                    {completedSteps.bond && <CheckCircle2 className="size-3.5 text-emerald-500" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={nativeBusy !== null || !getQoreXNative()}
+                    onClick={() => {
+                      const now = Math.floor(Date.now() / 1000);
+                      runNativeStep("slot", (sender) => ({
+                        typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
+                        value: encodeMsgExecuteContract({
+                          sender,
+                          contract: DIANA_CONFIG.registryAddress,
+                          msg: {
+                            publish_slot: {
+                              slot_id: slotId.trim(),
+                              service_type: "invoice-extraction-v1",
+                              start_time: now - 60,
+                              end_time: now + 86400,
+                              total_units: String(totalUnits),
+                              terms_hash:
+                                "0xbbbb22222222222222222222222222222222222222222222222222222222bbbb",
+                            },
+                          },
+                        }),
+                      }));
+                    }}
+                    className="btn-secondary h-9 justify-between px-2.5 text-[12px] disabled:opacity-50"
+                  >
+                    <span>{nativeBusy === "slot" ? "Publishing…" : "4. Publish Slot"}</span>
+                    {completedSteps.slot && <CheckCircle2 className="size-3.5 text-emerald-500" />}
+                  </button>
+                </div>
+
+                {nativeTxHash && (
+                  <p className="mt-2 break-all font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                    Native PQC Tx: {nativeTxHash}
+                  </p>
+                )}
+                {nativeError && (
+                  <p className="mt-2 font-mono text-[11px] text-destructive">
+                    {nativeError}
+                  </p>
+                )}
+              </div>
+
+              <button type="submit" className="btn-primary mt-3 w-full">
                 <Plus className="size-4" />
-                Create Capacity Offer
+                Step 3 · Add Offer to Marketplace
               </button>
+              {publishNotice && (
+                <p className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                  {publishNotice}
+                </p>
+              )}
             </div>
           </form>
         </div>

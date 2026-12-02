@@ -32,6 +32,7 @@ interface ReservedOrder {
   totalEscrow: bigint;
   deliveredUnits: bigint;
   evidenceAccepted: boolean;
+  termsHash: `0x${string}`;
 }
 
 export function MonitorWorkspace({ wallet }: MonitorWorkspaceProps) {
@@ -45,7 +46,7 @@ export function MonitorWorkspace({ wallet }: MonitorWorkspaceProps) {
   const loadState = useCallback(async () => {
     setLoading(true);
     try {
-      const [authHex, countHex] = await Promise.all([
+      const [authHex, countHex, bnHex] = await Promise.all([
         evmRpcCall<string>("eth_call", [
           {
             to: DIANA_CONFIG.escrowAddress,
@@ -64,7 +65,29 @@ export function MonitorWorkspace({ wallet }: MonitorWorkspaceProps) {
           },
           "latest",
         ]),
+        evmRpcCall<string>("eth_blockNumber", []),
       ]);
+      const termsByJobId = new Map<string, `0x${string}`>();
+      try {
+        const latestBn = BigInt(bnHex || "0x0");
+        const fromBlock = latestBn > 5000n ? `0x${(latestBn - 5000n).toString(16)}` : "0x0";
+        const logs = await evmRpcCall<Array<{ topics: string[]; data: string }>>("eth_getLogs", [
+          {
+            address: DIANA_CONFIG.escrowAddress,
+            topics: [keccak256(toHex("RequestCreated(bytes32,address,bytes32,uint32)"))],
+            fromBlock,
+            toBlock: "latest",
+          },
+        ]);
+        for (const log of logs ?? []) {
+          const jid = log.topics?.[1]?.toLowerCase();
+          if (jid && log.data && log.data.length >= 66) {
+            termsByJobId.set(jid, `0x${log.data.slice(2, 66)}` as `0x${string}`);
+          }
+        }
+      } catch {
+        // Fallback to default termsHash if log range is unavailable
+      }
       setCoAuthorized(
         Boolean(
           decodeFunctionResult({
@@ -124,6 +147,9 @@ export function MonitorWorkspace({ wallet }: MonitorWorkspaceProps) {
           totalEscrow: d[4],
           deliveredUnits: d[5],
           evidenceAccepted: d[6],
+          termsHash:
+            termsByJobId.get(jobId.toLowerCase()) ??
+            ("0x4444444444444444444444444444444444444444444444444444444444444444" as `0x${string}`),
         });
       }
       setOrders(list);
@@ -172,12 +198,11 @@ export function MonitorWorkspace({ wallet }: MonitorWorkspaceProps) {
         ["latest", false]
       );
       const blockTs = BigInt(latestBlock.timestamp);
-      const observedFrom = 1796185800n;
-      const observedTo = blockTs > observedFrom + 30n ? blockTs - 30n : blockTs;
+      const observedFrom = blockTs > 120n ? blockTs - 120n : 0n;
+      const observedTo = blockTs > 10n ? blockTs - 10n : blockTs;
       const report = {
         jobId: order.jobId,
-        termsHash:
-          "0x1111111111111111111111111111111111111111111111111111111111111111" as `0x${string}`,
+        termsHash: order.termsHash,
         observedFrom,
         observedTo,
         attemptedUnits: order.units,
@@ -224,6 +249,10 @@ export function MonitorWorkspace({ wallet }: MonitorWorkspaceProps) {
         functionName: "submitEvidence",
         args: [[report, report], [sig1, sig2]],
       });
+      await evmRpcCall("eth_call", [
+        { from: wallet.address, to: DIANA_CONFIG.escrowAddress, data },
+        "latest",
+      ]);
       const hash = await wallet.sendTx({
         to: DIANA_CONFIG.escrowAddress,
         data,

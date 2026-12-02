@@ -2,14 +2,18 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig, motion, AnimatePresence } from "motion/react";
 import {
   ChevronDown,
+  Compass,
   Cpu,
-  Layers,
+  Link2,
   LogOut,
   RefreshCw,
+  Send,
+  Shield,
   ShieldCheck,
   ShoppingBag,
   Users,
 } from "lucide-react";
+import { encodeFunctionData, parseUnits } from "viem";
 import { INITIAL_OFFERS } from "@/data/fixtures";
 import type { ProviderOffer, SimJob, WorkspaceTab } from "@/types/qorelease";
 import { HeroSprint } from "@/components/HeroSprint";
@@ -23,16 +27,19 @@ import { BuyerWorkspace } from "@/components/BuyerWorkspace";
 import { ProviderWorkspace } from "@/components/ProviderWorkspace";
 import { MonitorWorkspace } from "@/components/MonitorWorkspace";
 import { QoreLeaseLogo } from "@/components/QoreLeaseLogo";
-import { ThemeSwitch } from "@/components/uibrik/theme-switch/theme-switch";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { MetaMaskIcon, QoreXIcon } from "@/components/WalletIcons";
 import { GrainGradient } from "@/components/uibrik/grain-gradient/grain-gradient";
 import { useDianaWallet } from "@/hooks/useDianaWallet";
-import { queryCosmWasmSmart, shortAddr } from "@/lib/diana";
+import { DIANA_CONFIG, queryCosmWasmSmart, shortAddr, waitForEvmReceipt } from "@/lib/diana";
+import { ERC20_ABI, type SignedProviderOfferPayload } from "@/lib/escrowAbi";
+import { connectQoreXNative, getQoreXNative, openPqcEvmWindow } from "@/lib/qorexNative";
 
-const TABS: { id: WorkspaceTab; label: string; icon: typeof Layers }[] = [
-  { id: "overview", label: "Overview", icon: Layers },
+const TABS: { id: WorkspaceTab; label: string; icon: typeof Compass }[] = [
+  { id: "overview", label: "Overview", icon: Compass },
   { id: "buyer", label: "Buyer", icon: ShoppingBag },
   { id: "provider", label: "Provider", icon: Cpu },
-  { id: "monitors", label: "Monitors", icon: ShieldCheck },
+  { id: "monitors", label: "Settlement", icon: ShieldCheck },
 ];
 
 const LIGHT_SILK_COLORS = [
@@ -71,41 +78,187 @@ function useIsDarkMode() {
 export function App() {
   const isDark = useIsDarkMode();
   const wallet = useDianaWallet();
+  const [nativeAddr, setNativeAddr] = useState<string | null>(null);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [refreshingWallet, setRefreshingWallet] = useState(false);
+  const [openingWindow, setOpeningWindow] = useState(false);
+  const [sendTo, setSendTo] = useState("");
+  const [sendAmount, setSendAmount] = useState("0.50");
+  const [sendingFusd, setSendingFusd] = useState(false);
+  const [walletActionMsg, setWalletActionMsg] = useState<string | null>(null);
   const [tab, setTab] = useState<WorkspaceTab>("overview");
-  const [offers, setOffers] = useState<ProviderOffer[]>(INITIAL_OFFERS);
+
+  const toggleTheme = () => {
+    const next = !isDark;
+    document.documentElement.classList.toggle("dark", next);
+    try {
+      localStorage.setItem("theme", next ? "dark" : "light");
+    } catch {}
+  };
+
+  const handleConnectNative = async (): Promise<string | null> => {
+    try {
+      const key = await connectQoreXNative();
+      setNativeAddr(key.bech32Address);
+      return key.bech32Address;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleOpenPqcWindow = async () => {
+    if (!wallet.qorAddress) return;
+    setOpeningWindow(true);
+    setWalletActionMsg(null);
+    try {
+      const hash = await openPqcEvmWindow(wallet.qorAddress);
+      const key = await connectQoreXNative().catch(() => null);
+      if (key?.bech32Address) setNativeAddr(key.bech32Address);
+      await wallet.refreshBalances();
+      setWalletActionMsg(
+        hash
+          ? `PQC window tx sent (${hash.slice(0, 10)}…). Refresh in ~5s.`
+          : "PQC EVM window opened."
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" && err !== null && "message" in err
+            ? String((err as { message: unknown }).message)
+            : "Failed to open PQC EVM window.";
+      setWalletActionMsg(msg);
+      setWalletMenuOpen(true);
+    } finally {
+      setOpeningWindow(false);
+    }
+  };
+
+  const handleSendFusd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wallet.address || !/^0x[a-fA-F0-9]{40}$/.test(sendTo.trim())) {
+      setWalletActionMsg("Enter a valid 0x recipient address.");
+      return;
+    }
+    const amtNum = Number(sendAmount);
+    if (!Number.isFinite(amtNum) || amtNum <= 0) {
+      setWalletActionMsg("Enter a positive fUSD amount.");
+      return;
+    }
+    setSendingFusd(true);
+    setWalletActionMsg(null);
+    try {
+      const raw = parseUnits(amtNum.toFixed(6), 6);
+      const data = encodeFunctionData({
+        abi: ERC20_ABI,
+        functionName: "transfer",
+        args: [sendTo.trim() as `0x${string}`, raw],
+      });
+      const txHash = await wallet.sendTx({
+        to: DIANA_CONFIG.fusdAddress,
+        data,
+        gas: "0x186a0",
+      });
+      await waitForEvmReceipt(txHash);
+      await wallet.refreshBalances();
+      setWalletActionMsg(`Sent ${amtNum.toFixed(2)} fUSD.`);
+      setSendTo("");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" && err !== null && "message" in err
+            ? String((err as { message: unknown }).message)
+            : "fUSD transfer failed.";
+      setWalletActionMsg(msg);
+    } finally {
+      setSendingFusd(false);
+    }
+  };
+  const [offers, setOffers] = useState<ProviderOffer[]>(() => {
+    try {
+      const raw = localStorage.getItem("qorelease.customOffers");
+      if (raw) {
+        const custom = JSON.parse(raw) as ProviderOffer[];
+        if (Array.isArray(custom) && custom.length > 0) {
+          return [...INITIAL_OFFERS, ...custom];
+        }
+      }
+    } catch {}
+    return INITIAL_OFFERS;
+  });
   const [selectedOfferId, setSelectedOfferId] = useState<string>(
     INITIAL_OFFERS[0].id
   );
   const [jobs, setJobs] = useState<SimJob[]>([]);
+  const [preSignedOffers, setPreSignedOffers] = useState<
+    Record<string, SignedProviderOfferPayload>
+  >(() => {
+    try {
+      const raw = localStorage.getItem("qorelease.preSignedOffers");
+      if (!raw) return {};
+      return JSON.parse(raw, (key, val) => {
+        if (
+          typeof val === "string" &&
+          ["pricePerUnit", "startTime", "endTime", "expiration", "nonce"].includes(key)
+        ) {
+          return BigInt(val);
+        }
+        return val;
+      }) as Record<string, SignedProviderOfferPayload>;
+    } catch {
+      return {};
+    }
+  });
 
   useEffect(() => {
-    Promise.all([
-      queryCosmWasmSmart<{
-        slot: { total_units: string; reserved_units: string; consumed_units: string; terms_hash: string };
-        available_units: string;
-      }>({ slot: { provider_id: "provider-swift-01", slot_id: "slot-2026-12-02-a" } }),
-      queryCosmWasmSmart<{
-        bond: { available_uqor: string; locked_uqor: string; penalties_paid_uqor: string };
-      }>({ provider_bond: { provider_id: "provider-swift-01" } }),
-    ])
-      .then(([slotRes, bondRes]) => {
-        setOffers((prev) =>
-          prev.map((o) =>
-            o.providerId === "provider-swift-01"
-              ? {
-                  ...o,
-                  availableUnits: Number(slotRes.available_units),
-                  totalUnits: Number(slotRes.slot.total_units),
-                  bondAvailableUqor: Number(bondRes.bond.available_uqor),
-                  slotTermsHash: slotRes.slot.terms_hash,
-                }
-              : o
-          )
-        );
+    const syncTargets = offers.map((o) => ({
+      providerId: o.providerId,
+      slotId: o.slotId,
+    }));
+    Promise.all(
+      syncTargets.map(async ({ providerId, slotId }) => {
+        try {
+          const [slotRes, bondRes] = await Promise.all([
+            queryCosmWasmSmart<{
+              slot: { total_units: string; terms_hash: string };
+              available_units: string;
+            }>({ slot: { provider_id: providerId, slot_id: slotId } }),
+            queryCosmWasmSmart<{
+              bond: { available_uqor: string };
+            }>({ provider_bond: { provider_id: providerId } }),
+          ]);
+          return {
+            key: `${providerId}:${slotId}`,
+            availableUnits: Number(slotRes.available_units),
+            totalUnits: Number(slotRes.slot.total_units),
+            bondAvailableUqor: Number(bondRes.bond.available_uqor),
+            slotTermsHash: slotRes.slot.terms_hash,
+          };
+        } catch {
+          return null;
+        }
       })
-      .catch(() => {});
+    ).then((results) => {
+      const byKey = new Map(
+        results.filter((r): r is NonNullable<typeof r> => r !== null).map((r) => [r.key, r])
+      );
+      if (byKey.size === 0) return;
+      setOffers((prev) =>
+        prev.map((o) => {
+          const live = byKey.get(`${o.providerId}:${o.slotId}`);
+          return live
+            ? {
+                ...o,
+                availableUnits: live.availableUnits,
+                totalUnits: live.totalUnits,
+                bondAvailableUqor: live.bondAvailableUqor,
+                slotTermsHash: live.slotTermsHash,
+              }
+            : o;
+        })
+      );
+    });
   }, []);
 
   const handleSelectOfferFromHero = (offer: ProviderOffer) => {
@@ -218,13 +371,28 @@ export function App() {
   };
 
   const handlePublishSlot = (newOffer: ProviderOffer) => {
-    setOffers((prev) => [...prev, newOffer]);
+    setOffers((prev) => {
+      const next = [...prev, newOffer];
+      try {
+        const custom = next.filter(
+          (o) => !INITIAL_OFFERS.some((init) => init.id === o.id)
+        );
+        localStorage.setItem("qorelease.customOffers", JSON.stringify(custom));
+      } catch {}
+      return next;
+    });
+    setSelectedOfferId(newOffer.id);
   };
 
   const handleResetDemo = () => {
     setOffers(INITIAL_OFFERS);
     setSelectedOfferId(INITIAL_OFFERS[0].id);
     setJobs([]);
+    setPreSignedOffers({});
+    try {
+      localStorage.removeItem("qorelease.customOffers");
+      localStorage.removeItem("qorelease.preSignedOffers");
+    } catch {}
   };
 
   return (
@@ -297,11 +465,13 @@ export function App() {
                 <span
                   title={
                     wallet.readiness.allowlisted
-                      ? "CosmWasm registry allowlisted in bridge_allowed_targets"
-                      : "Governance Proposal #66 (bridge_allowed_targets) in voting"
+                      ? "Cross-VM Bridge 0x0901 Active (Allowlisted)"
+                      : "Cross-VM Bridge 0x0901 Pending Allowlist"
                   }
-                  className="hidden h-9 items-center gap-2 rounded-lg border border-border bg-card/85 px-3 font-mono text-[12px] font-medium text-foreground backdrop-blur-sm lg:inline-flex"
+                  className="hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-card/85 px-2.5 font-mono text-[11px] font-medium text-foreground backdrop-blur-sm xl:inline-flex"
                 >
+                  <Link2 className="size-3.5 text-primary" />
+                  <span>0x0901</span>
                   <span
                     className={`size-2 rounded-full ${
                       wallet.readiness.allowlisted
@@ -309,27 +479,57 @@ export function App() {
                         : "bg-amber-500"
                     }`}
                   />
-                  {wallet.readiness.allowlisted
-                    ? "Bridge Ready"
-                    : "Prop #66 Voting"}
                 </span>
 
                 {wallet.address && (
-                  <span
+                  <button
+                    type="button"
+                    onClick={!wallet.evmWindow.open && getQoreXNative() ? handleOpenPqcWindow : undefined}
+                    disabled={openingWindow}
                     title={
                       wallet.evmWindow.open
                         ? `PQC EVM window open until block ${wallet.evmWindow.expiryHeight ?? ""}`
-                        : "PQC EVM window closed or unavailable"
+                        : "PQC EVM window closed — click to open via QoreX PQC"
                     }
-                    className="hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-card/85 px-2.5 font-mono text-[12px] text-foreground backdrop-blur-sm xl:inline-flex"
+                    className={`hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-card/85 px-2.5 font-mono text-[11px] font-medium text-foreground backdrop-blur-sm xl:inline-flex ${
+                      !wallet.evmWindow.open && getQoreXNative()
+                        ? "hover:bg-secondary cursor-pointer"
+                        : "cursor-default"
+                    }`}
                   >
+                    <Shield className="size-3.5 text-cyan-500" />
+                    <span>{openingWindow ? "Opening…" : "PQC"}</span>
                     <span
                       className={`size-2 rounded-full ${
                         wallet.evmWindow.open ? "bg-emerald-500" : "bg-amber-500"
                       }`}
                     />
-                    {wallet.evmWindow.open ? "PQC Window Open" : "PQC Window"}
-                  </span>
+                  </button>
+                )}
+
+                {getQoreXNative() && (
+                  nativeAddr ? (
+                    <button
+                      type="button"
+                      onClick={() => setNativeAddr(null)}
+                      title={`QoreX Native: ${nativeAddr} (click to disconnect)`}
+                      className="hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-card/85 px-2.5 font-mono text-[12px] font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-secondary lg:inline-flex cursor-pointer"
+                    >
+                      <QoreXIcon size={15} />
+                      <span>{shortAddr(nativeAddr, 6, 4)}</span>
+                      <span className="size-2 rounded-full bg-emerald-500" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleConnectNative}
+                      title="Connect QoreX Native (Dilithium-5 PQC)"
+                      className="hidden h-9 items-center gap-1.5 rounded-lg border border-border bg-card/85 px-2.5 text-[12px] font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-secondary lg:inline-flex cursor-pointer"
+                    >
+                      <QoreXIcon size={15} />
+                      <span>QoreX PQC</span>
+                    </button>
+                  )
                 )}
 
                 {!wallet.address ? (
@@ -337,17 +537,19 @@ export function App() {
                     type="button"
                     onClick={wallet.connect}
                     disabled={wallet.connecting}
-                    className="btn-primary h-9 px-3.5 text-[13px]"
+                    className="btn-primary h-9 gap-1.5 px-3 text-[13px]"
                   >
-                    {wallet.connecting ? "Connecting…" : "Connect Wallet"}
+                    <MetaMaskIcon size={15} />
+                    <span>{wallet.connecting ? "Connecting…" : "EVM Wallet"}</span>
                   </button>
                 ) : !wallet.isDianaChain ? (
                   <button
                     type="button"
                     onClick={wallet.switchToDiana}
-                    className="btn-secondary h-9 px-3 text-[13px]"
+                    className="btn-secondary h-9 gap-1.5 px-3 text-[13px]"
                   >
-                    Switch to Diana 9800
+                    <MetaMaskIcon size={15} />
+                    <span>Switch Diana 9800</span>
                   </button>
                 ) : (
                   <div className="relative">
@@ -357,16 +559,17 @@ export function App() {
                       title={`${wallet.address}\n${wallet.qorAddress}`}
                       className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card/85 px-3 font-mono text-[12px] font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-secondary cursor-pointer"
                     >
-                      <span className="size-2 rounded-full bg-emerald-500" />
+                      <MetaMaskIcon size={15} />
                       <span>{shortAddr(wallet.address)}</span>
                       <span className="hidden text-muted-foreground sm:inline">
                         · {wallet.fusdBalance} fUSD
                       </span>
+                      <span className="size-2 rounded-full bg-emerald-500" />
                       <ChevronDown className="size-3.5 text-muted-foreground" />
                     </button>
 
                     {walletMenuOpen && (
-                      <div className="absolute right-0 mt-2 w-64 rounded-xl border border-border bg-card p-3 shadow-lg backdrop-blur-md z-50">
+                      <div className="absolute right-0 mt-2 w-72 rounded-xl border border-border bg-card p-3 shadow-lg backdrop-blur-md z-50">
                         <div className="border-b border-border pb-2.5">
                           <p className="font-mono text-[11px] text-muted-foreground">
                             Connected · Diana 9800
@@ -382,6 +585,62 @@ export function App() {
                             <span className="text-foreground">{wallet.fusdBalance} fUSD</span>
                           </div>
                         </div>
+
+                        {!wallet.evmWindow.open && getQoreXNative() && (
+                          <button
+                            type="button"
+                            onClick={handleOpenPqcWindow}
+                            disabled={openingWindow}
+                            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[12px] font-medium text-foreground transition-colors hover:bg-amber-500/20 cursor-pointer disabled:opacity-50"
+                          >
+                            <Shield className="size-3.5 text-amber-500" />
+                            {openingWindow ? "Opening PQC Window…" : "Open PQC EVM Window"}
+                          </button>
+                        )}
+
+                        {wallet.fusdBalanceRaw > 0n && (
+                          <form
+                            onSubmit={handleSendFusd}
+                            className="mt-2 rounded-lg border border-border bg-background/60 p-2"
+                          >
+                            <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                              Send fUSD to another account
+                            </p>
+                            <div className="mt-1.5 flex flex-col gap-1.5">
+                              <input
+                                type="text"
+                                placeholder="0x recipient..."
+                                value={sendTo}
+                                onChange={(e) => setSendTo(e.target.value)}
+                                className="h-7 rounded border border-input bg-background px-2 font-mono text-[11px] text-foreground outline-none focus:border-primary"
+                              />
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="number"
+                                  min="0.01"
+                                  step="0.01"
+                                  value={sendAmount}
+                                  onChange={(e) => setSendAmount(e.target.value)}
+                                  className="h-7 w-20 rounded border border-input bg-background px-2 font-mono text-[11px] text-foreground outline-none focus:border-primary"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={sendingFusd}
+                                  className="btn-secondary h-7 flex-1 gap-1 px-2 text-[11px]"
+                                >
+                                  <Send className="size-3" />
+                                  {sendingFusd ? "Sending…" : "Send fUSD"}
+                                </button>
+                              </div>
+                            </div>
+                          </form>
+                        )}
+
+                        {walletActionMsg && (
+                          <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+                            {walletActionMsg}
+                          </p>
+                        )}
 
                         <div className="mt-2 flex flex-col gap-1">
                           <button
@@ -430,7 +689,7 @@ export function App() {
                   </div>
                 )}
 
-                <ThemeSwitch size={36} radius={8} reveal="circle" />
+                <ThemeToggle isDark={isDark} onToggle={toggleTheme} />
               </div>
             </div>
           </header>
@@ -488,14 +747,34 @@ export function App() {
                     onReserveJob={handleReserveJob}
                     onAdvanceJob={handleAdvanceJob}
                     onResetDemo={handleResetDemo}
+                    preSignedOffers={preSignedOffers}
+                    onGoToSettlement={() => setTab("monitors")}
                   />
                 )}
 
                 {tab === "provider" && (
                   <ProviderWorkspace
+                    wallet={wallet}
+                    nativeAddr={nativeAddr}
+                    onConnectNative={handleConnectNative}
                     offers={offers}
                     jobs={jobs}
                     onPublishSlot={handlePublishSlot}
+                    preSignedOffers={preSignedOffers}
+                    onSignProviderOffer={(offerKey, payload) =>
+                      setPreSignedOffers((prev) => {
+                        const next = { ...prev, [offerKey]: payload };
+                        try {
+                          localStorage.setItem(
+                            "qorelease.preSignedOffers",
+                            JSON.stringify(next, (_k, v) =>
+                              typeof v === "bigint" ? v.toString() : v
+                            )
+                          );
+                        } catch {}
+                        return next;
+                      })
+                    }
                   />
                 )}
 

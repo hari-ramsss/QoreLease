@@ -5,6 +5,7 @@ export const ERC20_ABI = parseAbi([
   "function approve(address spender, uint256 amount) external returns (bool)",
   "function allowance(address owner, address spender) external view returns (uint256)",
   "function balanceOf(address account) external view returns (uint256)",
+  "function transfer(address to, uint256 amount) external returns (bool)",
 ]);
 
 export const ESCROW_ABI = [
@@ -183,6 +184,25 @@ export const DELIVERY_REPORT_TYPES = {
     { name: "resultsHash", type: "bytes32" },
   ],
 } as const;
+
+export interface SignedProviderOfferPayload {
+  offer: {
+    providerId: string;
+    slotId: string;
+    providerPayout: `0x${string}`;
+    pricePerUnit: bigint;
+    maxUnits: number;
+    termsHash: `0x${string}`;
+    slotTermsHash: `0x${string}`;
+    startTime: bigint;
+    endTime: bigint;
+    minSuccessBps: number;
+    maxP95LatencyMs: number;
+    expiration: bigint;
+    nonce: bigint;
+  };
+  signature: `0x${string}`;
+}
 
 export const JOB_STATE_LABELS = [
   "None",

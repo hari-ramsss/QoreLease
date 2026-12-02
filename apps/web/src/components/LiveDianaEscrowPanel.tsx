@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, RefreshCw, ShieldAlert, Wallet } from "lucide-react";
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseUnits, toHex } from "viem";
 import type { DianaWalletState } from "@/hooks/useDianaWallet";
-import { DIANA_CONFIG, evmRpcCall, formatUnits, queryCosmWasmSmart, shortAddr, waitForEvmReceipt } from "@/lib/diana";
+import { DIANA_CONFIG, evmRpcCall, formatUnits, shortAddr, waitForEvmReceipt } from "@/lib/diana";
+import { getQoreXNative, openPqcEvmWindow } from "@/lib/qorexNative";
 import {
   ERC20_ABI,
   ESCROW_ABI,
   JOB_STATE_LABELS,
-  PROVIDER_OFFER_DOMAIN,
-  PROVIDER_OFFER_TYPES,
+  type SignedProviderOfferPayload,
 } from "@/lib/escrowAbi";
 
 interface LiveDianaEscrowPanelProps {
@@ -21,6 +21,8 @@ interface LiveDianaEscrowPanelProps {
   maxP95Ms: number;
   termsHash: string;
   slotTermsHash: string;
+  preSignedOffer?: SignedProviderOfferPayload | null;
+  onGoToSettlement?: () => void;
 }
 
 interface OnChainJob {
@@ -34,6 +36,14 @@ interface OnChainJob {
   evidenceAccepted: boolean;
 }
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "object" && err !== null && "message" in err) {
+    return String((err as { message: unknown }).message);
+  }
+  return fallback;
+}
+
 export function LiveDianaEscrowPanel({
   wallet,
   providerId,
@@ -42,28 +52,14 @@ export function LiveDianaEscrowPanel({
   pricePerUnitFusd,
   minSuccessBps,
   maxP95Ms,
-  termsHash,
-  slotTermsHash,
+  termsHash: _termsHash,
+  slotTermsHash: _slotTermsHash,
+  preSignedOffer,
+  onGoToSettlement,
 }: LiveDianaEscrowPanelProps) {
-  const [signedOffer, setSignedOffer] = useState<{
-    offer: {
-      providerId: string;
-      slotId: string;
-      providerPayout: `0x${string}`;
-      pricePerUnit: bigint;
-      maxUnits: number;
-      termsHash: `0x${string}`;
-      slotTermsHash: `0x${string}`;
-      startTime: bigint;
-      endTime: bigint;
-      minSuccessBps: number;
-      maxP95LatencyMs: number;
-      expiration: bigint;
-      nonce: bigint;
-    };
-    signature: `0x${string}`;
-  } | null>(null);
-  const [createdJobId, setCreatedJobId] = useState<`0x${string}` | null>(null);
+  const [selectedJobId, setSelectedJobId] = useState<`0x${string}` | null>(null);
+  const [reservedJobId, setReservedJobId] = useState<`0x${string}` | null>(null);
+  const [orderScope, setOrderScope] = useState<"mine" | "all">("mine");
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
   const [busyStep, setBusyStep] = useState<string | null>(null);
   const [txError, setTxError] = useState<string | null>(null);
@@ -74,7 +70,7 @@ export function LiveDianaEscrowPanel({
   const totalEscrowRaw = priceRaw * BigInt(Math.max(0, units));
   const needsApproval = wallet.fusdAllowanceRaw < totalEscrowRaw;
 
-  const fetchOnChainJobs = useCallback(async () => {
+  const fetchOnChainJobs = useCallback(async (selectNewestBuyer?: string) => {
     setLoadingJobs(true);
     try {
       const countHex = await evmRpcCall<string>("eth_call", [
@@ -138,6 +134,14 @@ export function LiveDianaEscrowPanel({
         });
       }
       setOnChainJobs(jobs);
+      if (selectNewestBuyer) {
+        const newest = jobs.find(
+          (j) =>
+            j.state === 1 &&
+            j.buyer.toLowerCase() === selectNewestBuyer.toLowerCase()
+        );
+        if (newest) setSelectedJobId(newest.jobId);
+      }
     } catch {
       // Non-fatal if RPC is momentarily unavailable
     } finally {
@@ -148,87 +152,6 @@ export function LiveDianaEscrowPanel({
   useEffect(() => {
     fetchOnChainJobs();
   }, [fetchOnChainJobs]);
-
-  const handleSignOffer = async () => {
-    if (!wallet.address || !window.ethereum) {
-      setTxError("Connect your QoreX or MetaMask wallet first.");
-      return;
-    }
-    setBusyStep("sign");
-    setTxError(null);
-    try {
-      if (!wallet.isDianaChain) await wallet.switchToDiana();
-      const now = BigInt(Math.floor(Date.now() / 1000));
-      let startTime = now - 30n;
-      let endTime = now + 3600n;
-      let resolvedSlotTerms = (slotTermsHash.startsWith("0x")
-        ? slotTermsHash
-        : `0x${slotTermsHash}`) as `0x${string}`;
-      try {
-        const slotResp = await queryCosmWasmSmart<{
-          slot: { start_time: number; end_time: number; terms_hash: string };
-        }>({ slot: { provider_id: providerId, slot_id: slotId } });
-        if (slotResp?.slot) {
-          startTime = BigInt(slotResp.slot.start_time);
-          endTime = BigInt(slotResp.slot.end_time);
-          resolvedSlotTerms = (slotResp.slot.terms_hash.startsWith("0x")
-            ? slotResp.slot.terms_hash
-            : `0x${slotResp.slot.terms_hash}`) as `0x${string}`;
-        }
-      } catch {
-        // Fallback to local offer bounds if slot is not yet published
-      }
-      const offer = {
-        providerId,
-        slotId,
-        providerPayout: wallet.address as `0x${string}`,
-        pricePerUnit: priceRaw,
-        maxUnits: Math.max(units, 1),
-        termsHash: (termsHash.startsWith("0x") ? termsHash : `0x${termsHash}`) as `0x${string}`,
-        slotTermsHash: resolvedSlotTerms,
-        startTime,
-        endTime,
-        minSuccessBps,
-        maxP95LatencyMs: maxP95Ms,
-        expiration: now + 1800n,
-        nonce: BigInt(Date.now()),
-      };
-      const typedData = {
-        types: {
-          EIP712Domain: [
-            { name: "name", type: "string" },
-            { name: "version", type: "string" },
-            { name: "chainId", type: "uint256" },
-            { name: "verifyingContract", type: "address" },
-          ],
-          ...PROVIDER_OFFER_TYPES,
-        },
-        primaryType: "ProviderOffer",
-        domain: {
-          ...PROVIDER_OFFER_DOMAIN,
-          chainId: DIANA_CONFIG.chainId,
-        },
-        message: {
-          ...offer,
-          pricePerUnit: offer.pricePerUnit.toString(),
-          startTime: offer.startTime.toString(),
-          endTime: offer.endTime.toString(),
-          expiration: offer.expiration.toString(),
-          nonce: offer.nonce.toString(),
-        },
-      };
-      const sig = (await window.ethereum.request({
-        method: "eth_signTypedData_v4",
-        params: [wallet.address, JSON.stringify(typedData)],
-      })) as `0x${string}`;
-      setSignedOffer({ offer, signature: sig });
-      setCreatedJobId(null);
-    } catch (err) {
-      setTxError(err instanceof Error ? err.message : "EIP-712 signing failed.");
-    } finally {
-      setBusyStep(null);
-    }
-  };
 
   const handleApproveFusd = async () => {
     setBusyStep("approve");
@@ -247,36 +170,47 @@ export function LiveDianaEscrowPanel({
       }
       await wallet.refreshBalances();
     } catch (err) {
-      setTxError(err instanceof Error ? err.message : "fUSD approval failed.");
+      setTxError(extractErrorMessage(err, "fUSD approval failed."));
     } finally {
       setBusyStep(null);
     }
   };
 
+  const activeOffer =
+    preSignedOffer &&
+    preSignedOffer.offer.providerId === providerId &&
+    preSignedOffer.offer.slotId === slotId
+      ? preSignedOffer
+      : null;
+
   const handleCreateRequest = async () => {
-    if (!signedOffer || !wallet.address) return;
+    if (!activeOffer || !wallet.address) return;
     setBusyStep("create");
     setTxError(null);
     try {
       const salt = keccak256(toHex(`qorelease-${Date.now()}`));
       const request = {
         salt,
-        termsHash: signedOffer.offer.termsHash,
-        slotTermsHash: signedOffer.offer.slotTermsHash,
-        providerId: signedOffer.offer.providerId,
-        slotId: signedOffer.offer.slotId,
-        startTime: signedOffer.offer.startTime,
-        endTime: signedOffer.offer.endTime,
+        termsHash: activeOffer.offer.termsHash,
+        slotTermsHash: activeOffer.offer.slotTermsHash,
+        providerId: activeOffer.offer.providerId,
+        slotId: activeOffer.offer.slotId,
+        startTime: activeOffer.offer.startTime,
+        endTime: activeOffer.offer.endTime,
         units: Math.max(1, units),
-        pricePerUnit: signedOffer.offer.pricePerUnit,
-        minSuccessBps: signedOffer.offer.minSuccessBps,
-        maxP95LatencyMs: signedOffer.offer.maxP95LatencyMs,
+        pricePerUnit: activeOffer.offer.pricePerUnit,
+        minSuccessBps: activeOffer.offer.minSuccessBps,
+        maxP95LatencyMs: activeOffer.offer.maxP95LatencyMs,
       };
       const data = encodeFunctionData({
         abi: ESCROW_ABI,
         functionName: "createRequest",
-        args: [request, signedOffer.offer, signedOffer.signature],
+        args: [request, activeOffer.offer, activeOffer.signature],
       });
+      await evmRpcCall("eth_call", [
+        { from: wallet.address, to: DIANA_CONFIG.escrowAddress, data },
+        "latest",
+      ]);
       const hash = await wallet.sendTx({
         to: DIANA_CONFIG.escrowAddress,
         data,
@@ -287,9 +221,9 @@ export function LiveDianaEscrowPanel({
       if (receipt.status !== "0x1") {
         throw new Error(`createRequest reverted on-chain (${hash})`);
       }
-      await fetchOnChainJobs();
+      await fetchOnChainJobs(wallet.address);
     } catch (err) {
-      setTxError(err instanceof Error ? err.message : "createRequest failed.");
+      setTxError(extractErrorMessage(err, "createRequest failed."));
     } finally {
       setBusyStep(null);
     }
@@ -315,17 +249,26 @@ export function LiveDianaEscrowPanel({
       if (receipt.status !== "0x1") {
         throw new Error(`acceptOffer reverted on-chain (${hash})`);
       }
-      setCreatedJobId(jobId);
+      setReservedJobId(jobId);
+      setSelectedJobId(null);
       await wallet.refreshBalances();
       await fetchOnChainJobs();
     } catch (err) {
-      setTxError(err instanceof Error ? err.message : "acceptOffer failed.");
+      setTxError(extractErrorMessage(err, "acceptOffer failed."));
     } finally {
       setBusyStep(null);
     }
   };
 
-  const latestCreatedJob = onChainJobs.find((j) => j.state === 1);
+  const createdOrders = onChainJobs.filter((j) => j.state === 1);
+  const selectedCreatedOrder =
+    createdOrders.find((j) => j.jobId === selectedJobId) ?? null;
+  const myOrders = wallet.address
+    ? onChainJobs.filter(
+        (j) => j.buyer.toLowerCase() === wallet.address!.toLowerCase()
+      )
+    : onChainJobs;
+  const visibleOrders = orderScope === "mine" && wallet.address ? myOrders : onChainJobs;
 
   return (
     <div className="rounded-xl border border-border bg-card p-6">
@@ -335,19 +278,37 @@ export function LiveDianaEscrowPanel({
           <h2 className="t-h3 mt-1 text-foreground">
             Wallet-Signed Cross-VM Escrow ({shortAddr(DIANA_CONFIG.escrowAddress)})
           </h2>
-          <p className="mt-1 text-[13px] text-muted-foreground">
-            Execute real fUSD approval, EIP-712 offer acceptance, and atomic 0x0901 Cross-VM reservation on Diana testnet.
+          <p className="mt-1 font-mono text-[12px] text-muted-foreground">
+            {providerId} · {slotId} · {units} u · min {(minSuccessBps / 100).toFixed(1)}% · p95 ≤ {maxP95Ms} ms
           </p>
         </div>
-        <button
-          type="button"
-          onClick={fetchOnChainJobs}
-          disabled={loadingJobs}
-          className="btn-secondary h-8 px-3 text-[12px]"
-        >
-          <RefreshCw className={`size-3.5 ${loadingJobs ? "animate-spin" : ""}`} />
-          Refresh Chain
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] ${
+              activeOffer
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                : "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+            }`}
+          >
+            {activeOffer ? (
+              <>
+                <CheckCircle2 className="size-3.5" />
+                Quote Signed ({shortAddr(activeOffer.offer.providerPayout)})
+              </>
+            ) : (
+              "Sign Quote in Provider tab first"
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => fetchOnChainJobs()}
+            disabled={loadingJobs}
+            className="btn-secondary h-8 px-3 text-[12px]"
+          >
+            <RefreshCw className={`size-3.5 ${loadingJobs ? "animate-spin" : ""}`} />
+            Refresh Chain
+          </button>
+        </div>
       </div>
 
       {!wallet.address ? (
@@ -363,70 +324,109 @@ export function LiveDianaEscrowPanel({
       ) : (
         <div className="mt-4 flex flex-col gap-4">
           {!wallet.evmWindow.open && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] text-foreground">
-              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
-              <div>
-                <p className="font-medium">PQC EVM Window Not Detected for {shortAddr(wallet.qorAddress)}</p>
-                <p className="mt-0.5 text-muted-foreground">
-                  Diana requires an active PQC EVM authorization window to admit EVM transactions. Open one via{" "}
-                  <code className="font-mono text-foreground">qorechaind tx pqc open-evm-window</code> if your tx is rejected.
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] text-foreground">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
+                <div>
+                  <p className="font-medium">PQC EVM Window Not Detected for {shortAddr(wallet.qorAddress)}</p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    Diana requires an active PQC EVM window to submit EVM transactions. Select this account in QoreX Wallet and open it here.
+                  </p>
+                </div>
               </div>
+              {getQoreXNative() && (
+                <button
+                  type="button"
+                  disabled={busyStep !== null}
+                  onClick={async () => {
+                    setBusyStep("pqc-window");
+                    setTxError(null);
+                    try {
+                      const hash = await openPqcEvmWindow(wallet.qorAddress);
+                      setLastTxHash(hash);
+                      await wallet.refreshBalances();
+                    } catch (err) {
+                      setTxError(err instanceof Error ? err.message : "Failed to open PQC EVM window.");
+                    } finally {
+                      setBusyStep(null);
+                    }
+                  }}
+                  className="btn-secondary h-8 shrink-0 px-3 text-[12px]"
+                >
+                  {busyStep === "pqc-window" ? "Opening…" : "Open PQC Window"}
+                </button>
+              )}
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <button
-              type="button"
-              onClick={handleSignOffer}
-              disabled={busyStep !== null}
-              className="btn-secondary justify-between px-3.5 py-2.5 text-left text-[13px]"
-            >
-              <span>1. Sign EIP-712 Offer</span>
-              {signedOffer && <CheckCircle2 className="size-4 text-emerald-500" />}
-            </button>
+          {wallet.fusdBalanceRaw < totalEscrowRaw && (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-[12px] text-muted-foreground">
+              <span>
+                Balance <strong className="font-mono text-foreground">{wallet.fusdBalance} fUSD</strong> is below{" "}
+                <strong className="font-mono text-foreground">{formatUnits(totalEscrowRaw, 6, 2)} fUSD</strong> needed for this order.
+                Switch to your funded account and use <strong className="text-foreground">Send fUSD</strong> in the EVM Wallet menu.
+              </span>
+            </div>
+          )}
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <button
               type="button"
               onClick={handleApproveFusd}
               disabled={busyStep !== null || !needsApproval}
               className="btn-secondary justify-between px-3.5 py-2.5 text-left text-[13px]"
             >
-              <span>2. Approve {formatUnits(totalEscrowRaw, 6, 2)} fUSD</span>
+              <span>
+                {busyStep === "approve"
+                  ? "Approving…"
+                  : `1. Approve ${formatUnits(totalEscrowRaw, 6, 2)} fUSD`}
+              </span>
               {!needsApproval && <CheckCircle2 className="size-4 text-emerald-500" />}
             </button>
 
             <button
               type="button"
               onClick={handleCreateRequest}
-              disabled={busyStep !== null || !signedOffer}
+              disabled={busyStep !== null || !activeOffer}
               className="btn-secondary justify-between px-3.5 py-2.5 text-left text-[13px]"
             >
-              <span>3. Create Compute Order</span>
-              {latestCreatedJob && <CheckCircle2 className="size-4 text-emerald-500" />}
+              <span>
+                {busyStep === "create"
+                  ? "Creating…"
+                  : selectedCreatedOrder
+                    ? `2. Order Created (${shortAddr(selectedCreatedOrder.jobId, 6, 4)})`
+                    : "2. Create Compute Order"}
+              </span>
+              {selectedCreatedOrder && <CheckCircle2 className="size-4 text-emerald-500" />}
             </button>
 
             <button
               type="button"
-              onClick={() => latestCreatedJob && handleAcceptOffer(latestCreatedJob.jobId)}
+              onClick={() =>
+                selectedCreatedOrder && handleAcceptOffer(selectedCreatedOrder.jobId)
+              }
               disabled={
                 busyStep !== null ||
-                !latestCreatedJob ||
+                !selectedCreatedOrder ||
                 !wallet.readiness.allowlisted
               }
               title={
-                wallet.readiness.allowlisted
-                  ? "Executes atomic fUSD escrow + 0x0901 CosmWasm Reserve"
-                  : "Waiting for bridge allowlist"
+                selectedCreatedOrder
+                  ? `Lock escrow & reserve for ${shortAddr(selectedCreatedOrder.jobId, 8, 4)}`
+                  : "Create or select a Created order below"
               }
               className="btn-primary justify-between px-3.5 py-2.5 text-left text-[13px] disabled:opacity-50"
             >
               <span>
-                {wallet.readiness.allowlisted
-                  ? "4. Lock Escrow & Reserve"
-                  : "4. Bridge Pending"}
+                {busyStep === "accept"
+                  ? "Reserving…"
+                  : wallet.readiness.allowlisted
+                    ? selectedCreatedOrder
+                      ? `3. Lock & Reserve (${shortAddr(selectedCreatedOrder.jobId, 6, 4)})`
+                      : "3. Lock Escrow & Reserve"
+                    : "3. Bridge Pending"}
               </span>
-              {createdJobId && <CheckCircle2 className="size-4" />}
+              {reservedJobId && <CheckCircle2 className="size-4" />}
             </button>
           </div>
 
@@ -439,26 +439,118 @@ export function LiveDianaEscrowPanel({
           {txError && (
             <p className="font-mono text-[12px] text-destructive">{txError}</p>
           )}
+          {(reservedJobId || myOrders.some((j) => j.state === 3)) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium text-foreground">
+                  Escrow locked &amp; capacity reserved on Diana!
+                </p>
+                <p className="mt-0.5 text-[12px] text-muted-foreground">
+                  Next step: Open <span className="font-medium text-foreground">Settlement</span> to submit 2-of-2 delivery proof and settle — paying fUSD to the provider and unlocking their QOR bond.
+                </p>
+              </div>
+              {onGoToSettlement && (
+                <button
+                  type="button"
+                  onClick={onGoToSettlement}
+                  className="btn-primary h-9 shrink-0 px-3.5 text-[12px]"
+                >
+                  Go to Settlement →
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
       {onChainJobs.length > 0 && (
         <div className="mt-5 border-t border-border pt-4">
-          <p className="t-label text-muted-foreground">Live Compute Orders (Diana 9800)</p>
-          <div className="mt-3 flex flex-col gap-2">
-            {onChainJobs.map((j) => (
-              <div
-                key={j.jobId}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background px-3.5 py-2.5 font-mono text-[12px]"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="t-label text-muted-foreground">Live Compute Orders (Diana 9800)</p>
+            <div className="flex items-center gap-1 rounded-lg bg-secondary/70 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setOrderScope("mine")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  orderScope === "mine"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
               >
-                <span className="text-foreground">{shortAddr(j.jobId, 10, 6)}</span>
-                <span className="text-muted-foreground">{j.units} u</span>
-                <span className="text-foreground">{formatUnits(j.totalEscrow, 6, 2)} fUSD</span>
-                <span className="rounded bg-secondary px-2 py-0.5 text-foreground">
-                  {JOB_STATE_LABELS[j.state] ?? "Unknown"}
-                </span>
-              </div>
-            ))}
+                My Orders ({myOrders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderScope("all")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  orderScope === "all"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                All Orders ({onChainJobs.length})
+              </button>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-col gap-2">
+            {visibleOrders.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border px-3.5 py-3 text-[12px] text-muted-foreground">
+                No orders yet for {shortAddr(wallet.address ?? "")}. Click{" "}
+                <strong className="text-foreground">2. Create Compute Order</strong> above to create one.
+              </p>
+            ) : (
+              visibleOrders.map((j) => {
+              const isCreated = j.state === 1;
+              const isSelected = selectedCreatedOrder?.jobId === j.jobId;
+              return (
+                <div
+                  key={j.jobId}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 font-mono text-[12px] transition-colors ${
+                    isSelected
+                      ? "border-primary bg-primary/10"
+                      : "border-border bg-background"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="font-medium text-foreground">{shortAddr(j.jobId, 10, 6)}</span>
+                    <span className="text-muted-foreground">{j.units} u</span>
+                    <span className="text-muted-foreground">
+                      Buyer {shortAddr(j.buyer)} → Payout {shortAddr(j.providerPayout)}
+                    </span>
+                    <span className="rounded bg-secondary px-2 py-0.5 text-foreground">
+                      {JOB_STATE_LABELS[j.state] ?? "Unknown"}
+                    </span>
+                  </div>
+
+                  {isCreated && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedJobId(j.jobId)}
+                        className={`rounded-md border px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                          isSelected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-card text-foreground hover:bg-secondary"
+                        }`}
+                      >
+                        {isSelected ? "Selected" : "Select"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyStep !== null || !wallet.readiness.allowlisted}
+                        onClick={() => {
+                          setSelectedJobId(j.jobId);
+                          handleAcceptOffer(j.jobId);
+                        }}
+                        className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      >
+                        Lock &amp; Reserve
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }))}
           </div>
         </div>
       )}
