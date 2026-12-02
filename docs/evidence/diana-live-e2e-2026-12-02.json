@@ -1,0 +1,46 @@
+{
+  "network": "qorechain-diana",
+  "evmChainId": 9800,
+  "verifiedAt": "2026-12-02T06:41:46Z",
+  "contracts": {
+    "wasmCodeId": "870",
+    "wasmDataHash": "D51F1659939935A595B22FE06BC58D86AF5C278EC99062BDF8114561FB0B9FE8",
+    "nativeRegistry": "qor15y6jsaha7ehetf2fwr8fvgxpa98w2a3m0q4rva09tfrtqlk33ffq8csaaz",
+    "evmEscrow": "0x78d87D3818226f37892F0AEa3fd8F871DE796938",
+    "escrowNativeIdentity": "qor10rv86wqcyfhn0zf0pt4rlk8cw808j6fcasrrl5",
+    "fusd": "0x97143B771D34ddb9130b807b135Ae675A5a963CA",
+    "crossVmBridge": "0x0000000000000000000000000000000000000901"
+  },
+  "governance": {
+    "storeWasmProposalId": "61",
+    "storeWasmStatus": "PROPOSAL_STATUS_PASSED",
+    "allowlistProposalId": "67",
+    "allowlistStatus": "PROPOSAL_STATUS_PASSED",
+    "allowlistPin": {
+      "target": "cosmwasm:qor15y6jsaha7ehetf2fwr8fvgxpa98w2a3m0q4rva09tfrtqlk33ffq8csaaz",
+      "code_id": "870",
+      "history_len": "1"
+    }
+  },
+  "liveTransactions": {
+    "deployEscrowEvm": "0x2750e7a137c167b8e71f39d8e7ffbcbf870c66d0dce4061ccc62d8f463350322",
+    "setEscrowNativeIdentity": "0x2e567d8ed3919c9f8d6e428e947af8cddafb499c7d181e2a81e8bbf68e7a7474",
+    "updateConfigAuthorizedEscrow": "FB408B338D891265529F9694B3E3289477886C415D4B1F80360951F5D791E9A3",
+    "registerProvider": "592B6EB6FC94A3856F76EBBE3BEF1B5F7AE5DA222FDB3FE669C750D2FB15842D",
+    "depositBond": "E98E90BA5BDDD11967BACB8CB3654876310400A4C8BC30BD5DBC0874D533F8F3",
+    "publishSlot": "D20CCCF36EF1ED7141270ACE03DF83CC80169DF39D0E6A76A0D0C5D680B41444",
+    "createRequest": "0x19e58447607d6cdc54e560f6c708988385c85c8aa987c755fa2a273910f1738d",
+    "acceptOfferCrossVmReserve": "0xd2501732fec54c5e307f15a0db864cda3802cd31de8db0eeb7eb2ac951aa738d",
+    "settleCrossVmFinalize": "0x2b78945221f0535bcc78eff3453d36d31ee23561ec8aa394aa512d30e1618a63"
+  },
+  "finalStateAfterSettle": {
+    "settleBlock": 11132157,
+    "settleGasUsed": 752156,
+    "orderId": "0x8e424c908fbdfad0499689032f48c3922306761e9ccdede8ae50bf1d561a1399",
+    "unitsConsumed": "70",
+    "availableUnitsRemaining": "30",
+    "escrowPaidFusd": "23.80",
+    "providerBondAvailableUqor": "10000000",
+    "providerBondLockedUqor": "0"
+  }
+}

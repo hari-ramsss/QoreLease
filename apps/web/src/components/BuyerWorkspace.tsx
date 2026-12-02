@@ -33,7 +33,7 @@ export function BuyerWorkspace({
   const selectedOffer =
     offers.find((o) => o.id === selectedOfferId) ?? offers[0];
 
-  const [units, setUnits] = useState<number>(70);
+  const [units, setUnits] = useState<number>(30);
   const [minSuccessBps, setMinSuccessBps] = useState<number>(9800);
   const [maxP95Ms, setMaxP95Ms] = useState<number>(800);
   const [rejectionNotice, setRejectionNotice] = useState<string | null>(null);
@@ -190,7 +190,7 @@ export function BuyerWorkspace({
           <div className="rounded-xl border border-border bg-card p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
               <div>
-                <p className="t-label text-muted-foreground">Booking Brief</p>
+                <p className="t-label text-muted-foreground">Configure AI Compute Order</p>
                 <h2 className="t-h3 mt-1 text-foreground">
                   {selectedOffer?.archetype} · {selectedOffer?.providerId}
                 </h2>
@@ -222,7 +222,7 @@ export function BuyerWorkspace({
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
               <label className="flex flex-col gap-1.5">
                 <span className="text-[13px] font-medium text-muted-foreground">
-                  Requested Units
+                  AI Requests (Units)
                 </span>
                 <input
                   type="number"

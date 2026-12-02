@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, RefreshCw, ShieldAlert, Wallet } from "lucide-react";
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseUnits, toHex } from "viem";
 import type { DianaWalletState } from "@/hooks/useDianaWallet";
-import { DIANA_CONFIG, evmRpcCall, formatUnits, shortAddr } from "@/lib/diana";
+import { DIANA_CONFIG, evmRpcCall, formatUnits, queryCosmWasmSmart, shortAddr, waitForEvmReceipt } from "@/lib/diana";
 import {
   ERC20_ABI,
   ESCROW_ABI,
@@ -115,7 +115,7 @@ export function LiveDianaEscrowPanel({
             to: DIANA_CONFIG.escrowAddress,
             data: encodeFunctionData({
               abi: ESCROW_ABI,
-              functionName: "getJob",
+              functionName: "getJobStatus",
               args: [jobId],
             }),
           },
@@ -123,7 +123,7 @@ export function LiveDianaEscrowPanel({
         ]);
         const decoded = decodeFunctionResult({
           abi: ESCROW_ABI,
-          functionName: "getJob",
+          functionName: "getJobStatus",
           data: jobHex as `0x${string}`,
         });
         jobs.push({
@@ -159,6 +159,25 @@ export function LiveDianaEscrowPanel({
     try {
       if (!wallet.isDianaChain) await wallet.switchToDiana();
       const now = BigInt(Math.floor(Date.now() / 1000));
+      let startTime = now - 30n;
+      let endTime = now + 3600n;
+      let resolvedSlotTerms = (slotTermsHash.startsWith("0x")
+        ? slotTermsHash
+        : `0x${slotTermsHash}`) as `0x${string}`;
+      try {
+        const slotResp = await queryCosmWasmSmart<{
+          slot: { start_time: number; end_time: number; terms_hash: string };
+        }>({ slot: { provider_id: providerId, slot_id: slotId } });
+        if (slotResp?.slot) {
+          startTime = BigInt(slotResp.slot.start_time);
+          endTime = BigInt(slotResp.slot.end_time);
+          resolvedSlotTerms = (slotResp.slot.terms_hash.startsWith("0x")
+            ? slotResp.slot.terms_hash
+            : `0x${slotResp.slot.terms_hash}`) as `0x${string}`;
+        }
+      } catch {
+        // Fallback to local offer bounds if slot is not yet published
+      }
       const offer = {
         providerId,
         slotId,
@@ -166,11 +185,9 @@ export function LiveDianaEscrowPanel({
         pricePerUnit: priceRaw,
         maxUnits: Math.max(units, 1),
         termsHash: (termsHash.startsWith("0x") ? termsHash : `0x${termsHash}`) as `0x${string}`,
-        slotTermsHash: (slotTermsHash.startsWith("0x")
-          ? slotTermsHash
-          : `0x${slotTermsHash}`) as `0x${string}`,
-        startTime: now - 30n,
-        endTime: now + 3600n,
+        slotTermsHash: resolvedSlotTerms,
+        startTime,
+        endTime,
         minSuccessBps,
         maxP95LatencyMs: maxP95Ms,
         expiration: now + 1800n,
@@ -224,7 +241,11 @@ export function LiveDianaEscrowPanel({
       });
       const hash = await wallet.sendTx({ to: DIANA_CONFIG.fusdAddress, data });
       setLastTxHash(hash);
-      setTimeout(() => wallet.refreshBalances(), 3000);
+      const receipt = await waitForEvmReceipt(hash);
+      if (receipt.status !== "0x1") {
+        throw new Error(`fUSD approval reverted on-chain (${hash})`);
+      }
+      await wallet.refreshBalances();
     } catch (err) {
       setTxError(err instanceof Error ? err.message : "fUSD approval failed.");
     } finally {
@@ -233,7 +254,7 @@ export function LiveDianaEscrowPanel({
   };
 
   const handleCreateRequest = async () => {
-    if (!signedOffer) return;
+    if (!signedOffer || !wallet.address) return;
     setBusyStep("create");
     setTxError(null);
     try {
@@ -256,11 +277,17 @@ export function LiveDianaEscrowPanel({
         functionName: "createRequest",
         args: [request, signedOffer.offer, signedOffer.signature],
       });
-      const hash = await wallet.sendTx({ to: DIANA_CONFIG.escrowAddress, data });
+      const hash = await wallet.sendTx({
+        to: DIANA_CONFIG.escrowAddress,
+        data,
+        gas: "0x7a120",
+      });
       setLastTxHash(hash);
-      setTimeout(async () => {
-        await fetchOnChainJobs();
-      }, 3500);
+      const receipt = await waitForEvmReceipt(hash);
+      if (receipt.status !== "0x1") {
+        throw new Error(`createRequest reverted on-chain (${hash})`);
+      }
+      await fetchOnChainJobs();
     } catch (err) {
       setTxError(err instanceof Error ? err.message : "createRequest failed.");
     } finally {
@@ -269,6 +296,7 @@ export function LiveDianaEscrowPanel({
   };
 
   const handleAcceptOffer = async (jobId: `0x${string}`) => {
+    if (!wallet.address) return;
     setBusyStep("accept");
     setTxError(null);
     try {
@@ -277,13 +305,19 @@ export function LiveDianaEscrowPanel({
         functionName: "acceptOffer",
         args: [jobId],
       });
+      await evmRpcCall("eth_call", [
+        { from: wallet.address, to: DIANA_CONFIG.escrowAddress, data },
+        "latest",
+      ]);
       const hash = await wallet.sendTx({ to: DIANA_CONFIG.escrowAddress, data });
       setLastTxHash(hash);
+      const receipt = await waitForEvmReceipt(hash);
+      if (receipt.status !== "0x1") {
+        throw new Error(`acceptOffer reverted on-chain (${hash})`);
+      }
       setCreatedJobId(jobId);
-      setTimeout(async () => {
-        await wallet.refreshBalances();
-        await fetchOnChainJobs();
-      }, 3500);
+      await wallet.refreshBalances();
+      await fetchOnChainJobs();
     } catch (err) {
       setTxError(err instanceof Error ? err.message : "acceptOffer failed.");
     } finally {
@@ -368,7 +402,7 @@ export function LiveDianaEscrowPanel({
               disabled={busyStep !== null || !signedOffer}
               className="btn-secondary justify-between px-3.5 py-2.5 text-left text-[13px]"
             >
-              <span>3. Create On-Chain Job</span>
+              <span>3. Create Compute Order</span>
               {latestCreatedJob && <CheckCircle2 className="size-4 text-emerald-500" />}
             </button>
 
@@ -383,14 +417,14 @@ export function LiveDianaEscrowPanel({
               title={
                 wallet.readiness.allowlisted
                   ? "Executes atomic fUSD escrow + 0x0901 CosmWasm Reserve"
-                  : "Waiting for Proposal #63 bridge allowlist to pass"
+                  : "Waiting for bridge allowlist"
               }
               className="btn-primary justify-between px-3.5 py-2.5 text-left text-[13px] disabled:opacity-50"
             >
               <span>
                 {wallet.readiness.allowlisted
-                  ? "4. Accept & Reserve (0x0901)"
-                  : "4. Waiting Prop #63"}
+                  ? "4. Lock Escrow & Reserve"
+                  : "4. Bridge Pending"}
               </span>
               {createdJobId && <CheckCircle2 className="size-4" />}
             </button>
@@ -410,7 +444,7 @@ export function LiveDianaEscrowPanel({
 
       {onChainJobs.length > 0 && (
         <div className="mt-5 border-t border-border pt-4">
-          <p className="t-label text-muted-foreground">Live On-Chain Jobs (Diana 9800)</p>
+          <p className="t-label text-muted-foreground">Live Compute Orders (Diana 9800)</p>
           <div className="mt-3 flex flex-col gap-2">
             {onChainJobs.map((j) => (
               <div

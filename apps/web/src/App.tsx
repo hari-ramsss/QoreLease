@@ -1,10 +1,14 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig, motion, AnimatePresence } from "motion/react";
 import {
+  ChevronDown,
   Cpu,
   Layers,
+  LogOut,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
+  Users,
 } from "lucide-react";
 import { INITIAL_OFFERS } from "@/data/fixtures";
 import type { ProviderOffer, SimJob, WorkspaceTab } from "@/types/qorelease";
@@ -22,7 +26,7 @@ import { QoreLeaseLogo } from "@/components/QoreLeaseLogo";
 import { ThemeSwitch } from "@/components/uibrik/theme-switch/theme-switch";
 import { GrainGradient } from "@/components/uibrik/grain-gradient/grain-gradient";
 import { useDianaWallet } from "@/hooks/useDianaWallet";
-import { shortAddr } from "@/lib/diana";
+import { queryCosmWasmSmart, shortAddr } from "@/lib/diana";
 
 const TABS: { id: WorkspaceTab; label: string; icon: typeof Layers }[] = [
   { id: "overview", label: "Overview", icon: Layers },
@@ -67,12 +71,42 @@ function useIsDarkMode() {
 export function App() {
   const isDark = useIsDarkMode();
   const wallet = useDianaWallet();
+  const [walletMenuOpen, setWalletMenuOpen] = useState(false);
+  const [refreshingWallet, setRefreshingWallet] = useState(false);
   const [tab, setTab] = useState<WorkspaceTab>("overview");
   const [offers, setOffers] = useState<ProviderOffer[]>(INITIAL_OFFERS);
   const [selectedOfferId, setSelectedOfferId] = useState<string>(
     INITIAL_OFFERS[0].id
   );
   const [jobs, setJobs] = useState<SimJob[]>([]);
+
+  useEffect(() => {
+    Promise.all([
+      queryCosmWasmSmart<{
+        slot: { total_units: string; reserved_units: string; consumed_units: string; terms_hash: string };
+        available_units: string;
+      }>({ slot: { provider_id: "provider-swift-01", slot_id: "slot-2026-12-02-a" } }),
+      queryCosmWasmSmart<{
+        bond: { available_uqor: string; locked_uqor: string; penalties_paid_uqor: string };
+      }>({ provider_bond: { provider_id: "provider-swift-01" } }),
+    ])
+      .then(([slotRes, bondRes]) => {
+        setOffers((prev) =>
+          prev.map((o) =>
+            o.providerId === "provider-swift-01"
+              ? {
+                  ...o,
+                  availableUnits: Number(slotRes.available_units),
+                  totalUnits: Number(slotRes.slot.total_units),
+                  bondAvailableUqor: Number(bondRes.bond.available_uqor),
+                  slotTermsHash: slotRes.slot.terms_hash,
+                }
+              : o
+          )
+        );
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSelectOfferFromHero = (offer: ProviderOffer) => {
     setSelectedOfferId(offer.id);
@@ -264,7 +298,7 @@ export function App() {
                   title={
                     wallet.readiness.allowlisted
                       ? "CosmWasm registry allowlisted in bridge_allowed_targets"
-                      : "Governance Proposal #63 (bridge_allowed_targets) in voting"
+                      : "Governance Proposal #66 (bridge_allowed_targets) in voting"
                   }
                   className="hidden h-9 items-center gap-2 rounded-lg border border-border bg-card/85 px-3 font-mono text-[12px] font-medium text-foreground backdrop-blur-sm lg:inline-flex"
                 >
@@ -277,7 +311,7 @@ export function App() {
                   />
                   {wallet.readiness.allowlisted
                     ? "Bridge Ready"
-                    : "Prop #63 Voting"}
+                    : "Prop #66 Voting"}
                 </span>
 
                 {wallet.address && (
@@ -316,18 +350,84 @@ export function App() {
                     Switch to Diana 9800
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={wallet.refreshBalances}
-                    title={`${wallet.address}\n${wallet.qorAddress}`}
-                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card/85 px-3 font-mono text-[12px] font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-secondary cursor-pointer"
-                  >
-                    <span className="size-2 rounded-full bg-emerald-500" />
-                    <span>{shortAddr(wallet.address)}</span>
-                    <span className="hidden text-muted-foreground sm:inline">
-                      · {wallet.fusdBalance} fUSD
-                    </span>
-                  </button>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setWalletMenuOpen((o) => !o)}
+                      title={`${wallet.address}\n${wallet.qorAddress}`}
+                      className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card/85 px-3 font-mono text-[12px] font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-secondary cursor-pointer"
+                    >
+                      <span className="size-2 rounded-full bg-emerald-500" />
+                      <span>{shortAddr(wallet.address)}</span>
+                      <span className="hidden text-muted-foreground sm:inline">
+                        · {wallet.fusdBalance} fUSD
+                      </span>
+                      <ChevronDown className="size-3.5 text-muted-foreground" />
+                    </button>
+
+                    {walletMenuOpen && (
+                      <div className="absolute right-0 mt-2 w-64 rounded-xl border border-border bg-card p-3 shadow-lg backdrop-blur-md z-50">
+                        <div className="border-b border-border pb-2.5">
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            Connected · Diana 9800
+                          </p>
+                          <p className="mt-1 font-mono text-[12px] font-medium text-foreground">
+                            {shortAddr(wallet.address, 8, 6)}
+                          </p>
+                          <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                            {shortAddr(wallet.qorAddress, 10, 6)}
+                          </p>
+                          <div className="mt-2 flex items-center justify-between font-mono text-[12px]">
+                            <span className="text-foreground">{wallet.qorBalance} QOR</span>
+                            <span className="text-foreground">{wallet.fusdBalance} fUSD</span>
+                          </div>
+                        </div>
+
+                        <div className="mt-2 flex flex-col gap-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setRefreshingWallet(true);
+                              await wallet.refreshBalances();
+                              setRefreshingWallet(false);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                          >
+                            <RefreshCw
+                              className={`size-3.5 text-muted-foreground ${
+                                refreshingWallet ? "animate-spin" : ""
+                              }`}
+                            />
+                            Refresh balances
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setWalletMenuOpen(false);
+                              await wallet.switchAccount();
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                          >
+                            <Users className="size-3.5 text-muted-foreground" />
+                            Switch account
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWalletMenuOpen(false);
+                              wallet.disconnect();
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-destructive transition-colors hover:bg-destructive/10 cursor-pointer"
+                          >
+                            <LogOut className="size-3.5" />
+                            Disconnect
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 <ThemeSwitch size={36} radius={8} reveal="circle" />
@@ -399,7 +499,7 @@ export function App() {
                   />
                 )}
 
-                {tab === "monitors" && <MonitorWorkspace jobs={jobs} localEvmDemo={null} />}
+                {tab === "monitors" && <MonitorWorkspace wallet={wallet} jobs={jobs} />}
               </motion.div>
             </AnimatePresence>
           </main>

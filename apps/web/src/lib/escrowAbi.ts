@@ -24,7 +24,7 @@ export const ESCROW_ABI = [
   },
   {
     type: "function",
-    name: "getJob",
+    name: "getJobStatus",
     stateMutability: "view",
     inputs: [{ name: "jobId", type: "bytes32" }],
     outputs: [
@@ -92,6 +92,46 @@ export const ESCROW_ABI = [
   },
   {
     type: "function",
+    name: "authorizedMonitor",
+    stateMutability: "view",
+    inputs: [{ name: "monitor", type: "address" }],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
+    name: "authorizeMonitor",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "monitor", type: "address" },
+      { name: "allowed", type: "bool" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "submitEvidence",
+    stateMutability: "nonpayable",
+    inputs: [
+      {
+        name: "reports",
+        type: "tuple[2]",
+        components: [
+          { name: "jobId", type: "bytes32" },
+          { name: "termsHash", type: "bytes32" },
+          { name: "observedFrom", type: "uint64" },
+          { name: "observedTo", type: "uint64" },
+          { name: "attemptedUnits", type: "uint32" },
+          { name: "deliveredUnits", type: "uint32" },
+          { name: "p95LatencyMs", type: "uint32" },
+          { name: "resultsHash", type: "bytes32" },
+        ],
+      },
+      { name: "signatures", type: "bytes[2]" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
     name: "settle",
     stateMutability: "nonpayable",
     inputs: [{ name: "jobId", type: "bytes32" }],
@@ -128,6 +168,19 @@ export const PROVIDER_OFFER_TYPES = {
     { name: "maxP95LatencyMs", type: "uint32" },
     { name: "expiration", type: "uint64" },
     { name: "nonce", type: "uint256" },
+  ],
+} as const;
+
+export const DELIVERY_REPORT_TYPES = {
+  DeliveryReport: [
+    { name: "jobId", type: "bytes32" },
+    { name: "termsHash", type: "bytes32" },
+    { name: "observedFrom", type: "uint64" },
+    { name: "observedTo", type: "uint64" },
+    { name: "attemptedUnits", type: "uint32" },
+    { name: "deliveredUnits", type: "uint32" },
+    { name: "p95LatencyMs", type: "uint32" },
+    { name: "resultsHash", type: "bytes32" },
   ],
 } as const;
 

@@ -38,9 +38,11 @@ export interface DianaWalletState {
   error: string | null;
   hasProvider: boolean;
   connect: () => Promise<void>;
+  disconnect: () => void;
+  switchAccount: () => Promise<void>;
   switchToDiana: () => Promise<void>;
   refreshBalances: () => Promise<void>;
-  sendTx: (tx: { to: string; data: string; value?: string }) => Promise<string>;
+  sendTx: (tx: { to: string; data: string; value?: string; gas?: string }) => Promise<string>;
 }
 
 export function useDianaWallet(): DianaWalletState {
@@ -170,23 +172,54 @@ export function useDianaWallet(): DianaWalletState {
     }
   }, [switchToDiana]);
 
+  const disconnect = useCallback(() => {
+    setAddress(null);
+    setQorBalance("0.00");
+    setFusdBalance("0.00");
+    setFusdBalanceRaw(0n);
+    setFusdAllowanceRaw(0n);
+    setEvmWindow({ open: false, expiryHeight: null, remainingTxs: null });
+    setError(null);
+  }, []);
+
+  const switchAccount = useCallback(async () => {
+    const eth = window.ethereum;
+    if (!eth) return;
+    setConnecting(true);
+    setError(null);
+    try {
+      await eth.request({
+        method: "wallet_requestPermissions",
+        params: [{ eth_accounts: {} }],
+      });
+      const accounts = (await eth.request({
+        method: "eth_requestAccounts",
+      })) as string[];
+      if (accounts[0]) setAddress(accounts[0]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Account switch cancelled.");
+    } finally {
+      setConnecting(false);
+    }
+  }, []);
+
   const sendTx = useCallback(
-    async (tx: { to: string; data: string; value?: string }) => {
+    async (tx: { to: string; data: string; value?: string; gas?: string }) => {
       const eth = window.ethereum;
       if (!eth || !address) throw new Error("Connect your wallet first.");
       if (chainId !== DIANA_CONFIG.chainId) {
         await switchToDiana();
       }
+      const params: Record<string, string> = {
+        from: address,
+        to: tx.to,
+        data: tx.data,
+        value: tx.value ?? "0x0",
+      };
+      if (tx.gas) params.gas = tx.gas;
       const txHash = (await eth.request({
         method: "eth_sendTransaction",
-        params: [
-          {
-            from: address,
-            to: tx.to,
-            data: tx.data,
-            value: tx.value ?? "0x0",
-          },
-        ],
+        params: [params],
       })) as string;
       return txHash;
     },
@@ -250,6 +283,8 @@ export function useDianaWallet(): DianaWalletState {
     error,
     hasProvider,
     connect,
+    disconnect,
+    switchAccount,
     switchToDiana,
     refreshBalances,
     sendTx,

@@ -13,7 +13,7 @@ export const DIANA_CONFIG = {
   escrowNativeIdentity:
     "qor10rv86wqcyfhn0zf0pt4rlk8cw808j6fcasrrl5" as const,
   codeId: "870",
-  allowlistProposalId: "63",
+  allowlistProposalId: "66",
 } as const;
 
 const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -94,6 +94,27 @@ export async function evmRpcCall<T = string>(
   return json.result as T;
 }
 
+export async function waitForEvmReceipt(
+  txHash: string,
+  timeoutMs = 30_000
+): Promise<{ status: string; blockNumber: string }> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const receipt = await evmRpcCall<{
+      status?: string;
+      blockNumber?: string;
+    } | null>("eth_getTransactionReceipt", [txHash]);
+    if (receipt && receipt.status) {
+      return {
+        status: receipt.status,
+        blockNumber: receipt.blockNumber ?? "0x0",
+      };
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error(`Timed out waiting for receipt (${txHash})`);
+}
+
 export async function queryCosmWasmSmart<T = unknown>(
   msg: Record<string, unknown>
 ): Promise<T> {
@@ -131,12 +152,12 @@ export async function fetchBridgeReadiness(): Promise<BridgeReadiness> {
   let allowlisted = false;
   if (paramsRes?.ok) {
     const pJson = (await paramsRes.json()) as {
+      bridge_allowed_targets?: string[];
       params?: { bridge_allowed_targets?: string[] };
     };
+    const p = pJson.params ?? pJson;
     const target = `cosmwasm:${DIANA_CONFIG.registryAddress}`;
-    allowlisted = Boolean(
-      pJson.params?.bridge_allowed_targets?.includes(target)
-    );
+    allowlisted = Boolean(p.bridge_allowed_targets?.includes(target));
   }
 
   let proposalStatus: string | null = null;
@@ -175,26 +196,29 @@ export async function fetchEvmWindowStatus(
     );
     if (!res.ok) return { open: false, expiryHeight: null, remainingTxs: null };
     const json = (await res.json()) as {
-      window?: {
-        expiry_height?: string;
-        remaining_txs?: string;
-        max_txs?: string;
-        txs_used?: string;
-      };
+      found?: boolean;
+      live?: boolean;
+      expiry_height?: string;
+      remaining_txs?: string;
+      max_txs?: string;
+      used_txs?: string;
+      txs_used?: string;
     };
-    const w = json.window;
-    if (!w?.expiry_height) {
+    if (json.found === false || !json.expiry_height) {
       return { open: false, expiryHeight: null, remainingTxs: null };
     }
-    const exp = BigInt(w.expiry_height);
+    const exp = BigInt(json.expiry_height);
     const cur = latestHeight ? BigInt(latestHeight) : 0n;
+    const used = json.used_txs ?? json.txs_used;
     const rem =
-      w.remaining_txs ??
-      (w.max_txs && w.txs_used
-        ? String(Math.max(0, Number(w.max_txs) - Number(w.txs_used)))
+      json.remaining_txs ??
+      (json.max_txs && used
+        ? String(Math.max(0, Number(json.max_txs) - Number(used)))
         : null);
-    const open = exp > cur && (rem === null || Number(rem) > 0);
-    return { open, expiryHeight: w.expiry_height, remainingTxs: rem };
+    const open =
+      json.live === true ||
+      (exp > cur && (rem === null || Number(rem) > 0));
+    return { open, expiryHeight: json.expiry_height, remainingTxs: rem };
   } catch {
     return { open: false, expiryHeight: null, remainingTxs: null };
   }

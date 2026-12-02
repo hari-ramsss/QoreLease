@@ -31,6 +31,12 @@ export function ProviderWorkspace({
     breach_penalty_bps: number;
   } | null>(null);
 
+  const [liveBond, setLiveBond] = useState<{
+    available_uqor: string;
+    locked_uqor: string;
+    penalties_paid_uqor: string;
+  } | null>(null);
+
   useEffect(() => {
     queryCosmWasmSmart<{
       authorized_escrow: string;
@@ -40,16 +46,28 @@ export function ProviderWorkspace({
     }>({ config: {} })
       .then(setLiveConfig)
       .catch(() => {});
+    queryCosmWasmSmart<{
+      bond: {
+        available_uqor: string;
+        locked_uqor: string;
+        penalties_paid_uqor: string;
+      };
+    }>({ provider_bond: { provider_id: "provider-swift-01" } })
+      .then((res) => setLiveBond(res.bond))
+      .catch(() => {});
   }, []);
 
-  const totalBondAvailable = offers.reduce(
-    (sum, o) => sum + o.bondAvailableUqor,
-    0
-  );
-  const totalBondLocked = jobs
-    .filter((j) => j.state === "reserved")
-    .reduce((sum, j) => sum + j.bondLockedUqor, 0);
-  const totalBondSlashed = jobs.reduce((sum, j) => sum + j.bondSlashedUqor, 0);
+  const totalBondAvailable = liveBond
+    ? Number(liveBond.available_uqor)
+    : offers.reduce((sum, o) => sum + o.bondAvailableUqor, 0);
+  const totalBondLocked = liveBond
+    ? Number(liveBond.locked_uqor)
+    : jobs
+        .filter((j) => j.state === "reserved")
+        .reduce((sum, j) => sum + j.bondLockedUqor, 0);
+  const totalBondSlashed = liveBond
+    ? Number(liveBond.penalties_paid_uqor)
+    : jobs.reduce((sum, j) => sum + j.bondSlashedUqor, 0);
 
   const handlePublish = (e: React.FormEvent) => {
     e.preventDefault();
