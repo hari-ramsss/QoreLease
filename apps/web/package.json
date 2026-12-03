@@ -10,6 +10,7 @@
     "test:smoke": "playwright test"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "@number-flow/react": "^0.6.2",
     "@tabler/icons-react": "^3.54.0",
     "@tailwindcss/vite": "^4.3.5",

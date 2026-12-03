@@ -15,6 +15,16 @@ import {
 } from "lucide-react";
 import { encodeFunctionData, parseUnits } from "viem";
 import { INITIAL_OFFERS } from "@/data/fixtures";
+import {
+  fetchRemoteCustomOffers,
+  fetchRemoteSignedOffers,
+  pushRemoteCustomOffer,
+  pushRemoteSignedOffer,
+  readLocalCustomOffers,
+  readLocalSignedOffers,
+  writeLocalCustomOffers,
+  writeLocalSignedOffers,
+} from "@/lib/sharedStore";
 import type { ProviderOffer, SimJob, WorkspaceTab } from "@/types/qorelease";
 import { HeroSprint } from "@/components/HeroSprint";
 import { CrossVMStage } from "@/components/CrossVMStage";
@@ -176,16 +186,8 @@ export function App() {
     }
   };
   const [offers, setOffers] = useState<ProviderOffer[]>(() => {
-    try {
-      const raw = localStorage.getItem("qorelease.customOffers");
-      if (raw) {
-        const custom = JSON.parse(raw) as ProviderOffer[];
-        if (Array.isArray(custom) && custom.length > 0) {
-          return [...INITIAL_OFFERS, ...custom];
-        }
-      }
-    } catch {}
-    return INITIAL_OFFERS;
+    const custom = readLocalCustomOffers();
+    return custom.length > 0 ? [...INITIAL_OFFERS, ...custom] : INITIAL_OFFERS;
   });
   const [selectedOfferId, setSelectedOfferId] = useState<string>(
     INITIAL_OFFERS[0].id
@@ -193,31 +195,12 @@ export function App() {
   const [jobs, setJobs] = useState<SimJob[]>([]);
   const [preSignedOffers, setPreSignedOffers] = useState<
     Record<string, SignedProviderOfferPayload>
-  >(() => {
-    try {
-      const raw = localStorage.getItem("qorelease.preSignedOffers");
-      if (!raw) return {};
-      return JSON.parse(raw, (key, val) => {
-        if (
-          typeof val === "string" &&
-          ["pricePerUnit", "startTime", "endTime", "expiration", "nonce"].includes(key)
-        ) {
-          return BigInt(val);
-        }
-        return val;
-      }) as Record<string, SignedProviderOfferPayload>;
-    } catch {
-      return {};
-    }
-  });
+  >(() => readLocalSignedOffers());
 
-  useEffect(() => {
-    const syncTargets = offers.map((o) => ({
-      providerId: o.providerId,
-      slotId: o.slotId,
-    }));
+  const syncOffersWithCosmWasm = (targets: { providerId: string; slotId: string }[]) => {
+    if (targets.length === 0) return;
     Promise.all(
-      syncTargets.map(async ({ providerId, slotId }) => {
+      targets.map(async ({ providerId, slotId }) => {
         try {
           const [slotRes, bondRes] = await Promise.all([
             queryCosmWasmSmart<{
@@ -259,6 +242,51 @@ export function App() {
         })
       );
     });
+  };
+
+  // Concurrent hydration from Turso SQLite API (falls back silently to localStorage if unavailable)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [remoteOffers, remoteSigned] = await Promise.all([
+        fetchRemoteCustomOffers(),
+        fetchRemoteSignedOffers(),
+      ]);
+      if (cancelled) return;
+      if (remoteOffers && remoteOffers.length > 0) {
+        setOffers((prev) => {
+          const byId = new Map(prev.map((o) => [o.id, o]));
+          for (const r of remoteOffers) byId.set(r.id, r);
+          const merged = Array.from(byId.values());
+          writeLocalCustomOffers(
+            merged.filter((o) => !INITIAL_OFFERS.some((init) => init.id === o.id))
+          );
+          return merged;
+        });
+        syncOffersWithCosmWasm(
+          remoteOffers.map((o) => ({ providerId: o.providerId, slotId: o.slotId }))
+        );
+      }
+      if (remoteSigned && Object.keys(remoteSigned).length > 0) {
+        setPreSignedOffers((prev) => {
+          const merged = { ...prev, ...remoteSigned };
+          writeLocalSignedOffers(merged);
+          return merged;
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    syncOffersWithCosmWasm(
+      offers.map((o) => ({
+        providerId: o.providerId,
+        slotId: o.slotId,
+      }))
+    );
   }, []);
 
   const handleSelectOfferFromHero = (offer: ProviderOffer) => {
@@ -372,15 +400,13 @@ export function App() {
 
   const handlePublishSlot = (newOffer: ProviderOffer) => {
     setOffers((prev) => {
-      const next = [...prev, newOffer];
-      try {
-        const custom = next.filter(
-          (o) => !INITIAL_OFFERS.some((init) => init.id === o.id)
-        );
-        localStorage.setItem("qorelease.customOffers", JSON.stringify(custom));
-      } catch {}
+      const next = [...prev.filter((o) => o.id !== newOffer.id), newOffer];
+      writeLocalCustomOffers(
+        next.filter((o) => !INITIAL_OFFERS.some((init) => init.id === o.id))
+      );
       return next;
     });
+    void pushRemoteCustomOffer(newOffer);
     setSelectedOfferId(newOffer.id);
   };
 
@@ -749,20 +775,14 @@ export function App() {
                     jobs={jobs}
                     onPublishSlot={handlePublishSlot}
                     preSignedOffers={preSignedOffers}
-                    onSignProviderOffer={(offerKey, payload) =>
+                    onSignProviderOffer={(offerKey, payload) => {
                       setPreSignedOffers((prev) => {
                         const next = { ...prev, [offerKey]: payload };
-                        try {
-                          localStorage.setItem(
-                            "qorelease.preSignedOffers",
-                            JSON.stringify(next, (_k, v) =>
-                              typeof v === "bigint" ? v.toString() : v
-                            )
-                          );
-                        } catch {}
+                        writeLocalSignedOffers(next);
                         return next;
-                      })
-                    }
+                      });
+                      void pushRemoteSignedOffer(offerKey, payload);
+                    }}
                   />
                 )}
 
